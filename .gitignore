@@ -1,0 +1,12 @@
+# Raw PDF, OCR outputs, working scripts, and temporary renders
+raw/
+docs/
+scripts/
+temp/
+
+# Python / OS / Editor artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+Thumbs.db
