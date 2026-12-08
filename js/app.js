@@ -38,12 +38,15 @@ const appState = {
   view: 'tab', // 'tab' | 'quiz' | 'exam' | 'examResult'
   returnTab: 'home',
 
-  // Active Quiz Session (random / sequential / wrong)
+  // Active Quiz Session (random / sequential / wrong / endless)
   quiz: null,
 
   // Active Mock Exam Session
   exam: null,
   examTimerId: null,
+
+  // Keyboard Preselected Option ('A' | 'B' | 'C' | 'D' | null)
+  preselectedOption: null,
 
   // Completed Exam Result
   examResult: null,
@@ -64,6 +67,7 @@ const appState = {
 };
 
 const OPTION_KEYS = ['A', 'B', 'C', 'D'];
+const KBD_HINT_TEXT = '↑↓滚动 · ←→/1-4选选项 · 回车/空格/连按数字确认与下一题';
 
 const els = {
   shell: document.getElementById('app-shell'),
@@ -331,6 +335,7 @@ function render() {
 
 function switchTab(tab) {
   stopExamTimer();
+  appState.preselectedOption = null;
   appState.view = 'tab';
   appState.tab = tab;
   window.scrollTo({ top: 0, behavior: 'instant' });
@@ -834,6 +839,7 @@ function startQuizSession({
     return;
   }
   stopExamTimer();
+  appState.preselectedOption = null;
   appState.returnTab = returnTab;
   appState.view = 'quiz';
   appState.quiz = {
@@ -858,6 +864,7 @@ function startEndlessSession({ moduleId = null, title, pool, returnTab = 'home' 
     return;
   }
   stopExamTimer();
+  appState.preselectedOption = null;
   const bag = refillShuffleBag(pool, null);
   const firstQ = bag.pop();
 
@@ -901,6 +908,7 @@ function selectQuizOption(choice) {
   if (session.mode === 'endless') {
     const item = session.items[session.index];
     if (!item || item.answer) return;
+    appState.preselectedOption = null;
     const q = item.q;
     const right = choice === q.answer;
     const wasInWrong = isInWrongBook(q.id);
@@ -930,6 +938,7 @@ function selectQuizOption(choice) {
       showToast('答对已自动移出错题本');
     }
 
+    document.activeElement?.blur?.();
     updateNavIconsAndBadge();
     renderQuizView();
     return;
@@ -937,6 +946,7 @@ function selectQuizOption(choice) {
 
   const q = session.questions[session.index];
   if (!q || session.answers[q.id]) return;
+  appState.preselectedOption = null;
 
   const right = choice === q.answer;
   const wasInWrong = isInWrongBook(q.id);
@@ -955,6 +965,7 @@ function selectQuizOption(choice) {
     showToast('答对已自动移出错题本');
   }
 
+  document.activeElement?.blur?.();
   updateNavIconsAndBadge();
   renderQuizView();
 }
@@ -963,10 +974,12 @@ function goQuizPrev() {
   const session = appState.quiz;
   if (!session || session.completed || session.index <= 0) return;
 
+  appState.preselectedOption = null;
   session.index -= 1;
   if (session.mode === 'sequential' && session.moduleId) {
     saveSeqProgress(session.moduleId, session.index);
   }
+  document.activeElement?.blur?.();
   window.scrollTo({ top: 0, behavior: 'instant' });
   renderQuizView();
 }
@@ -974,6 +987,9 @@ function goQuizPrev() {
 function goQuizNext() {
   const session = appState.quiz;
   if (!session || session.completed) return;
+
+  appState.preselectedOption = null;
+  document.activeElement?.blur?.();
 
   if (session.mode === 'endless') {
     if (session.index < session.items.length - 1) {
@@ -1113,7 +1129,7 @@ function renderAnswerSheetPanelHtml({ questions, currentIndex, answers, graded, 
       ${showSubmit ? '<button type="button" class="btn btn-primary btn-block mt-12" id="panel-submit-exam-btn">交卷并查看成绩</button>' : ''}
       <div class="kbd-hint-panel">
         ${ICONS.keyboard}
-        <span>A-D / 1-4 选答 · ←/→ 切题 · Enter 下一题</span>
+        <span>${KBD_HINT_TEXT}</span>
       </div>
     </aside>
   `;
@@ -1177,11 +1193,14 @@ function renderQuizView() {
       } else {
         cls = 'is-dimmed';
       }
+    } else if (key === appState.preselectedOption) {
+      cls = 'is-preselected';
     }
     return `
       <button type="button" class="option-btn ${cls}" data-option="${key}" ${isAnswered ? 'disabled' : ''}>
         <span class="option-letter">${key}</span>
         <span class="option-text">${escapeHtml(q.options[key])}</span>
+        ${!isAnswered ? '<span class="option-preselect-badge" aria-hidden="true">已预选</span>' : ''}
         ${statusIcon ? `<span class="option-status-icon" aria-hidden="true">${statusIcon}</span>` : ''}
       </button>
     `;
@@ -1299,14 +1318,12 @@ function renderQuizView() {
         showSubmit: false
       });
 
-  const endlessKbdBarHtml = isEndless
-    ? `
-      <div class="kbd-hint-bar">
-        ${ICONS.keyboard}
-        <span>快捷键：按 A / B / C / D（或 1-4）选择选项 · ← 上一题 · → / Enter 下一题</span>
-      </div>
-    `
-    : '';
+  const quizKbdBarHtml = `
+    <div class="kbd-hint-bar ${isEndless ? '' : 'hide-when-panel-visible'}">
+      ${ICONS.keyboard}
+      <span>${KBD_HINT_TEXT}</span>
+    </div>
+  `;
 
   els.main.innerHTML = `
     ${topbarHtml}
@@ -1333,7 +1350,7 @@ function renderQuizView() {
           </article>
 
           ${explanationHtml}
-          ${endlessKbdBarHtml}
+          ${quizKbdBarHtml}
         </div>
 
         ${sidePanelHtml}
@@ -1368,11 +1385,12 @@ function renderQuizView() {
       answers: session.answers,
       graded: true,
       onJump(targetIdx) {
+        appState.preselectedOption = null;
         session.index = targetIdx;
         if (session.mode === 'sequential' && session.moduleId) {
           saveSeqProgress(session.moduleId, targetIdx);
         }
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo({ top: 0, behavior: 'instant' });
         renderQuizView();
       }
     });
@@ -1381,6 +1399,7 @@ function renderQuizView() {
   els.main.querySelectorAll('[data-panel-jump-idx]').forEach((cell) => {
     cell.addEventListener('click', () => {
       const targetIdx = parseInt(cell.dataset.panelJumpIdx, 10);
+      appState.preselectedOption = null;
       session.index = targetIdx;
       if (session.mode === 'sequential' && session.moduleId) {
         saveSeqProgress(session.moduleId, targetIdx);
@@ -1642,6 +1661,7 @@ function startMockExam(examId) {
   }
 
   stopExamTimer();
+  appState.preselectedOption = null;
   appState.returnTab = 'mock';
   appState.view = 'exam';
   appState.exam = {
@@ -1673,17 +1693,21 @@ function selectExamOption(choice) {
   const q = session.exam.questions[session.index];
   if (!q || session.lockedInstant.has(q.id)) return;
 
+  appState.preselectedOption = null;
   session.answers[q.id] = choice;
   if (session.instantFeedback) {
     session.lockedInstant.add(q.id);
   }
+  document.activeElement?.blur?.();
   renderExamView();
 }
 
 function goExamPrev() {
   const session = appState.exam;
   if (!session || session.index <= 0) return;
+  appState.preselectedOption = null;
   session.index -= 1;
+  document.activeElement?.blur?.();
   window.scrollTo({ top: 0, behavior: 'instant' });
   renderExamView();
 }
@@ -1691,6 +1715,8 @@ function goExamPrev() {
 function goExamNext() {
   const session = appState.exam;
   if (!session) return;
+  appState.preselectedOption = null;
+  document.activeElement?.blur?.();
   const total = session.exam.questions.length;
   if (session.index < total - 1) {
     session.index += 1;
@@ -1733,13 +1759,15 @@ function renderExamView() {
       } else {
         cls = 'is-dimmed';
       }
-    } else if (key === selected) {
-      cls = 'is-selected';
+    } else {
+      if (key === selected) cls += ' is-selected';
+      if (!isLocked && key === appState.preselectedOption) cls += ' is-preselected';
     }
     return `
-      <button type="button" class="option-btn ${cls}" data-exam-option="${key}" ${isLocked ? 'disabled' : ''}>
+      <button type="button" class="option-btn ${cls.trim()}" data-exam-option="${key}" ${isLocked ? 'disabled' : ''}>
         <span class="option-letter">${key}</span>
         <span class="option-text">${escapeHtml(q.options[key])}</span>
+        ${!isLocked ? '<span class="option-preselect-badge" aria-hidden="true">已预选</span>' : ''}
         ${statusIcon ? `<span class="option-status-icon" aria-hidden="true">${statusIcon}</span>` : ''}
       </button>
     `;
@@ -1823,6 +1851,11 @@ function renderExamView() {
           </article>
 
           ${instantExplanationCard}
+
+          <div class="kbd-hint-bar hide-when-panel-visible">
+            ${ICONS.keyboard}
+            <span>${KBD_HINT_TEXT}</span>
+          </div>
         </div>
 
         ${sidePanelHtml}
@@ -1859,6 +1892,7 @@ function renderExamView() {
       graded: session.instantFeedback,
       showSubmit: true,
       onJump(targetIdx) {
+        appState.preselectedOption = null;
         session.index = targetIdx;
         window.scrollTo({ top: 0, behavior: 'instant' });
         renderExamView();
@@ -1869,6 +1903,7 @@ function renderExamView() {
 
   els.main.querySelectorAll('[data-panel-jump-idx]').forEach((cell) => {
     cell.addEventListener('click', () => {
+      appState.preselectedOption = null;
       session.index = parseInt(cell.dataset.panelJumpIdx, 10);
       window.scrollTo({ top: 0, behavior: 'instant' });
       renderExamView();
@@ -1888,7 +1923,9 @@ function renderExamView() {
     updateSettings({ examInstantFeedback: e.target.checked });
     if (e.target.checked && session.answers[q.id]) {
       session.lockedInstant.add(q.id);
+      appState.preselectedOption = null;
     }
+    e.target.blur();
     showToast(e.target.checked ? '已切换为每题即看解析' : '已切换为交卷统一判分');
     renderExamView();
   });
@@ -2561,6 +2598,151 @@ function renderBankResultsList() {
 }
 
 // ============================================================================
+// Keyboard Navigation Controller (Quiz & Mock Exam)
+// ============================================================================
+function syncPreselectionDom() {
+  const buttons = els.main.querySelectorAll('.option-btn[data-option], .option-btn[data-exam-option]');
+  let activeBtn = null;
+
+  buttons.forEach((btn) => {
+    const key = btn.dataset.option || btn.dataset.examOption;
+    const isMatch = Boolean(appState.preselectedOption) && key === appState.preselectedOption && !btn.disabled;
+    btn.classList.toggle('is-preselected', isMatch);
+    if (isMatch) activeBtn = btn;
+  });
+
+  if (activeBtn) {
+    const rect = activeBtn.getBoundingClientRect();
+    const topSafe = 112;
+    const bottomSafe = window.innerHeight - 82;
+    if (rect.top < topSafe || rect.bottom > bottomSafe) {
+      activeBtn.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }
+}
+
+function setPreselectedOption(optionKey) {
+  appState.preselectedOption = optionKey;
+  syncPreselectionDom();
+}
+
+function movePreselectedOption(delta) {
+  if (!appState.preselectedOption) {
+    setPreselectedOption(delta > 0 ? OPTION_KEYS[0] : OPTION_KEYS[OPTION_KEYS.length - 1]);
+    return;
+  }
+  const curIdx = OPTION_KEYS.indexOf(appState.preselectedOption);
+  const nextIdx = (curIdx + delta + OPTION_KEYS.length) % OPTION_KEYS.length;
+  setPreselectedOption(OPTION_KEYS[nextIdx]);
+}
+
+function getKeyboardContext() {
+  if (appState.view === 'quiz' && appState.quiz && !appState.quiz.completed) {
+    const session = appState.quiz;
+    const isEndless = session.mode === 'endless';
+    const isAnswered = isEndless
+      ? Boolean(session.items[session.index]?.answer)
+      : Boolean(session.answers[session.questions[session.index]?.id]);
+    return {
+      canPreselect: !isAnswered,
+      isSubmitted: isAnswered,
+      submitOption: selectQuizOption,
+      goNext: goQuizNext
+    };
+  }
+
+  if (appState.view === 'exam' && appState.exam) {
+    const session = appState.exam;
+    const q = session.exam.questions[session.index];
+    if (!q) return null;
+    const isLocked = session.lockedInstant.has(q.id);
+    const hasAnswer = Boolean(session.answers[q.id]);
+    return {
+      canPreselect: !isLocked,
+      isSubmitted: isLocked || hasAnswer,
+      submitOption: selectExamOption,
+      goNext: goExamNext
+    };
+  }
+
+  return null;
+}
+
+function handleQuizExamKeydown(e) {
+  if (e.key === 'Escape' && els.modalRoot.classList.contains('is-open')) {
+    closeModal();
+    return;
+  }
+
+  if (els.modalRoot.classList.contains('is-open')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  const activeEl = document.activeElement;
+  const tag = activeEl?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || activeEl?.isContentEditable) {
+    return;
+  }
+
+  const ctx = getKeyboardContext();
+  if (!ctx) return;
+
+  // 1. ArrowUp / ArrowDown: smooth page scrolling (supports continuous hold)
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const dir = e.key === 'ArrowDown' ? 1 : -1;
+    window.scrollBy({
+      top: dir * (e.repeat ? 95 : 140),
+      behavior: e.repeat ? 'auto' : 'smooth'
+    });
+    return;
+  }
+
+  // 2. ArrowLeft / ArrowRight: cycle preselected option A <-> B <-> C <-> D
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    e.preventDefault();
+    if (!ctx.canPreselect) return;
+    movePreselectedOption(e.key === 'ArrowRight' ? 1 : -1);
+    return;
+  }
+
+  // 3. Digit 1~4 & Numpad1~4: first press preselects, second press of same digit confirms
+  const digitByKey = { '1': 'A', '2': 'B', '3': 'C', '4': 'D' };
+  const digitByCode = {
+    Digit1: 'A',
+    Numpad1: 'A',
+    Digit2: 'B',
+    Numpad2: 'B',
+    Digit3: 'C',
+    Numpad3: 'C',
+    Digit4: 'D',
+    Numpad4: 'D'
+  };
+  const digitOption = !e.shiftKey ? digitByKey[e.key] || digitByCode[e.code] || null : null;
+  if (digitOption) {
+    e.preventDefault();
+    if (e.repeat || !ctx.canPreselect) return;
+    if (appState.preselectedOption === digitOption) {
+      ctx.submitOption(digitOption);
+    } else {
+      setPreselectedOption(digitOption);
+    }
+    return;
+  }
+
+  // 4. Enter / Space: confirm preselected option, or advance to next question once submitted
+  const isConfirmKey = e.key === 'Enter' || e.code === 'Space' || e.key === ' ';
+  if (isConfirmKey) {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (appState.preselectedOption && ctx.canPreselect) {
+      ctx.submitOption(appState.preselectedOption);
+    } else if (ctx.isSubmitted) {
+      ctx.goNext();
+    }
+  }
+}
+
+// ============================================================================
 // Bootstrap & Global Event Wiring
 // ============================================================================
 function bindGlobalEvents() {
@@ -2575,76 +2757,7 @@ function bindGlobalEvents() {
   els.sideThemeToggle?.addEventListener('click', toggleThemeWithToast);
   els.sideSettingsBtn?.addEventListener('click', openSettingsModal);
 
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && els.modalRoot.classList.contains('is-open')) {
-      closeModal();
-      return;
-    }
-
-    if (els.modalRoot.classList.contains('is-open')) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-
-    const activeEl = document.activeElement;
-    const tag = activeEl?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || activeEl?.isContentEditable) {
-      return;
-    }
-
-    const inQuiz = appState.view === 'quiz' && appState.quiz && !appState.quiz.completed;
-    const inExam = appState.view === 'exam' && appState.exam;
-    if (!inQuiz && !inExam) return;
-
-    const optionMap = {
-      a: 'A',
-      A: 'A',
-      1: 'A',
-      b: 'B',
-      B: 'B',
-      2: 'B',
-      c: 'C',
-      C: 'C',
-      3: 'C',
-      d: 'D',
-      D: 'D',
-      4: 'D'
-    };
-
-    if (optionMap[e.key]) {
-      e.preventDefault();
-      if (inQuiz) selectQuizOption(optionMap[e.key]);
-      else if (inExam) selectExamOption(optionMap[e.key]);
-      return;
-    }
-
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      if (inQuiz) goQuizPrev();
-      else if (inExam) goExamPrev();
-      return;
-    }
-
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      if (inQuiz) goQuizNext();
-      else if (inExam) goExamNext();
-      return;
-    }
-
-    if (e.key === 'Enter') {
-      if (
-        activeEl &&
-        activeEl.tagName === 'BUTTON' &&
-        !activeEl.classList.contains('option-btn') &&
-        activeEl.id !== 'btn-quiz-next' &&
-        activeEl.id !== 'btn-exam-next'
-      ) {
-        return;
-      }
-      e.preventDefault();
-      if (inQuiz) goQuizNext();
-      else if (inExam) goExamNext();
-    }
-  });
+  document.addEventListener('keydown', handleQuizExamKeydown);
 }
 
 async function bootstrap() {

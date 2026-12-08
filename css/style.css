@@ -1244,6 +1244,21 @@ textarea:focus-visible {
   margin-top: 3px;
 }
 
+.option-preselect-badge {
+  display: none;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 2px 8px;
+  margin-top: 2px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--endless-soft);
+  color: var(--endless);
+  border: 1px solid var(--endless-border);
+}
+
 /* Exam selected (ungraded) */
 .option-btn.is-selected {
   border-color: var(--primary);
@@ -1253,6 +1268,35 @@ textarea:focus-visible {
 .option-btn.is-selected .option-letter {
   background: var(--primary);
   color: #FFFFFF;
+}
+
+/* Keyboard preselected state (distinct from submitted green/red & exam selected) */
+.option-btn.is-preselected,
+.option-btn.is-preselected:hover:not(:disabled) {
+  border-color: var(--endless);
+  background: rgba(79, 70, 229, 0.075);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15), 0 4px 12px rgba(79, 70, 229, 0.08);
+}
+
+.option-btn.is-preselected .option-letter {
+  background: var(--endless);
+  color: #FFFFFF;
+}
+
+.option-btn.is-preselected .option-preselect-badge {
+  display: inline-flex;
+}
+
+[data-theme="dark"] .option-btn.is-preselected,
+[data-theme="dark"] .option-btn.is-preselected:hover:not(:disabled) {
+  border-color: var(--endless);
+  background: rgba(129, 140, 248, 0.18);
+  box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.24), 0 4px 14px rgba(0, 0, 0, 0.26);
+}
+
+[data-theme="dark"] .option-btn.is-preselected .option-letter {
+  background: var(--endless);
+  color: #0F172A;
 }
 
 /* Correct state */
@@ -3006,18 +3050,19 @@ textarea:focus-visible {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 7px;
-    padding: 10px 14px;
-    font-size: 12px;
+    gap: 6px;
+    padding: 8px 12px;
+    font-size: 11.5px;
     color: var(--text-muted);
-    background: var(--bg-card);
-    border: 1px solid var(--border-subtle);
-    border-radius: 11px;
+    opacity: 0.78;
+    background: transparent;
+    border-radius: 10px;
+    user-select: none;
   }
 
   .kbd-hint-bar svg {
-    width: 15px;
-    height: 15px;
+    width: 14px;
+    height: 14px;
     flex-shrink: 0;
   }
 }
@@ -3025,6 +3070,10 @@ textarea:focus-visible {
 /* Wide Desktop: Sticky Right Answer Sheet Panel & 3-Column Module Grid */
 @media (min-width: 1180px) {
   .quiz-topbar.has-desktop-sheet-panel .btn-sheet-trigger {
+    display: none;
+  }
+
+  .kbd-hint-bar.hide-when-panel-visible {
     display: none;
   }
 
