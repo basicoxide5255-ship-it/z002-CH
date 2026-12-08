@@ -1,11 +1,13 @@
 // Static JSON question bank & mock exam loader (strictly relative paths)
 
+export const ALL_MODULE_ID = 'all';
+
 export const MODULES = [
-  { id: 'm1', code: '01', name: '中国哲学常识', shortName: '哲学', file: './data/m1.json' },
-  { id: 'm2', code: '02', name: '中国历史学常识', shortName: '历史', file: './data/m2.json' },
-  { id: 'm3', code: '03', name: '中国文学常识', shortName: '文学', file: './data/m3.json' },
-  { id: 'm4', code: '04', name: '中国艺术常识', shortName: '艺术', file: './data/m4.json' },
-  { id: 'm5', code: '05', name: '中国古代科技常识', shortName: '科技', file: './data/m5.json' }
+  { id: 'm1', code: '01', name: '中国哲学常识', shortName: '哲学', tagName: '中国哲学', file: './data/m1.json' },
+  { id: 'm2', code: '02', name: '中国历史学常识', shortName: '历史', tagName: '中国历史', file: './data/m2.json' },
+  { id: 'm3', code: '03', name: '中国文学常识', shortName: '文学', tagName: '中国文学', file: './data/m3.json' },
+  { id: 'm4', code: '04', name: '中国艺术常识', shortName: '艺术', tagName: '中国艺术', file: './data/m4.json' },
+  { id: 'm5', code: '05', name: '中国古代科技常识', shortName: '科技', tagName: '中国古代科技', file: './data/m5.json' }
 ];
 
 export const MODULE_MAP = Object.fromEntries(MODULES.map((m) => [m.id, m]));
@@ -90,6 +92,7 @@ export function getDataStore() {
 }
 
 export function getModuleQuestions(moduleId) {
+  if (moduleId === ALL_MODULE_ID) return dataStore.allQuestions;
   return dataStore.moduleQuestions.get(moduleId) || [];
 }
 

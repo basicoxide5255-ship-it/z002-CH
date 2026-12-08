@@ -1,5 +1,6 @@
 import { ICONS } from './icons.js';
 import {
+  ALL_MODULE_ID,
   MODULES,
   MODULE_MAP,
   loadAllData,
@@ -67,6 +68,12 @@ const OPTION_KEYS = ['A', 'B', 'C', 'D'];
 const els = {
   shell: document.getElementById('app-shell'),
   main: document.getElementById('main-content'),
+  sideNav: document.getElementById('side-nav'),
+  sideWrongBadge: document.getElementById('side-wrong-badge'),
+  sideThemeToggle: document.getElementById('side-theme-toggle'),
+  sideThemeIcon: document.getElementById('side-theme-icon'),
+  sideThemeLabel: document.getElementById('side-theme-label'),
+  sideSettingsBtn: document.getElementById('side-settings-btn'),
   bottomNav: document.getElementById('bottom-nav'),
   navWrongBadge: document.getElementById('nav-wrong-badge'),
   modalRoot: document.getElementById('modal-root'),
@@ -111,6 +118,38 @@ function stopExamTimer() {
   }
 }
 
+function syncThemeUi() {
+  const theme = getTheme();
+  const isDark = theme === 'dark';
+
+  if (els.sideThemeIcon) {
+    els.sideThemeIcon.innerHTML = isDark ? ICONS.sun : ICONS.moon;
+  }
+  if (els.sideThemeLabel) {
+    els.sideThemeLabel.textContent = isDark ? '日间模式' : '夜间模式';
+  }
+  if (els.sideThemeToggle) {
+    els.sideThemeToggle.title = isDark ? '切换浅色模式' : '切换夜间模式';
+  }
+
+  const homeThemeBtn = document.getElementById('btn-theme-toggle');
+  if (homeThemeBtn) {
+    homeThemeBtn.innerHTML = isDark ? ICONS.sun : ICONS.moon;
+    homeThemeBtn.title = isDark ? '切换浅色模式' : '切换夜间模式';
+  }
+
+  const settingSwitch = document.getElementById('setting-dark-mode');
+  if (settingSwitch) {
+    settingSwitch.checked = isDark;
+  }
+}
+
+function toggleThemeWithToast() {
+  const next = setTheme(getTheme() === 'dark' ? 'light' : 'dark');
+  syncThemeUi();
+  showToast(next === 'dark' ? '已切换至夜间模式' : '已切换至日间模式');
+}
+
 function updateNavIconsAndBadge() {
   document.querySelectorAll('[data-nav-icon]').forEach((node) => {
     const key = node.getAttribute('data-nav-icon');
@@ -118,16 +157,51 @@ function updateNavIconsAndBadge() {
   });
 
   const wrongCount = Object.keys(getState().wrongBook).length;
-  if (wrongCount > 0) {
-    els.navWrongBadge.textContent = wrongCount > 99 ? '99+' : String(wrongCount);
-    els.navWrongBadge.classList.remove('hidden');
-  } else {
-    els.navWrongBadge.classList.add('hidden');
-  }
+  const badgeText = wrongCount > 99 ? '99+' : String(wrongCount);
 
-  document.querySelectorAll('.nav-item').forEach((btn) => {
+  [els.navWrongBadge, els.sideWrongBadge].forEach((badge) => {
+    if (!badge) return;
+    if (wrongCount > 0) {
+      badge.textContent = badgeText;
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+  });
+
+  document.querySelectorAll('.nav-item, .side-nav-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === appState.tab);
   });
+
+  syncThemeUi();
+}
+
+function renderModuleOriginTag(q) {
+  const mod = MODULE_MAP[q.module];
+  if (!mod) return '';
+  return `<span class="module-origin-tag" data-mod="${mod.id}">${ICONS[mod.id] || ''}<span>${escapeHtml(mod.tagName || mod.shortName)}</span></span>`;
+}
+
+function getScopeMeta(scopeId) {
+  if (scopeId === ALL_MODULE_ID) {
+    return {
+      id: ALL_MODULE_ID,
+      name: '总题库 · 综合刷题',
+      shortTitle: '总题库',
+      unitText: '全库',
+      isAll: true,
+      questions: getModuleQuestions(ALL_MODULE_ID)
+    };
+  }
+  const mod = MODULE_MAP[scopeId];
+  return {
+    id: mod.id,
+    name: mod.name,
+    shortTitle: mod.name,
+    unitText: '当前模块',
+    isAll: false,
+    questions: getModuleQuestions(scopeId)
+  };
 }
 
 // ============================================================================
@@ -263,6 +337,30 @@ function switchTab(tab) {
   render();
 }
 
+function requestSwitchTab(tab) {
+  if (appState.view === 'exam' && appState.exam) {
+    openConfirmDialog({
+      title: '退出本次模拟考试？',
+      desc: '当前作答尚未交卷，离开后本次答题记录不会保存。',
+      confirmText: '确认离开',
+      danger: true,
+      onConfirm() {
+        stopExamTimer();
+        appState.exam = null;
+        switchTab(tab);
+      }
+    });
+    return;
+  }
+
+  if (appState.view === 'quiz' && appState.quiz?.mode === 'endless' && appState.quiz.answeredCount > 0) {
+    openEndlessSummaryModal(appState.quiz, tab);
+    return;
+  }
+
+  switchTab(tab);
+}
+
 // ============================================================================
 // VIEW 1: HOME
 // ============================================================================
@@ -270,7 +368,15 @@ function renderHomeView() {
   const state = getState();
   const stats = getOverallStats();
   const theme = getTheme();
-  const totalBankCount = getDataStore().allQuestions.length;
+  const allQuestions = getDataStore().allQuestions;
+  const totalBankCount = allQuestions.length;
+  const totalPracticed = allQuestions.filter((q) => Boolean(state.history[q.id])).length;
+  const totalPct = totalBankCount > 0 ? Math.round((totalPracticed / totalBankCount) * 100) : 0;
+  const allSeqIdx = state.seqProgress[ALL_MODULE_ID];
+  const allSeqHint =
+    typeof allSeqIdx === 'number' && allSeqIdx > 0 && allSeqIdx < totalBankCount
+      ? ` · 顺序至第 ${allSeqIdx + 1} 题`
+      : '';
 
   const moduleCardsHtml = MODULES.map((mod) => {
     const qs = getModuleQuestions(mod.id);
@@ -303,53 +409,79 @@ function renderHomeView() {
   }).join('');
 
   els.main.innerHTML = `
-    <header class="home-header">
-      <div class="home-title-group">
-        <div class="home-kicker">CHINESE CULTURE · STUDY DECK</div>
-        <h1 class="home-title">Z002 中华文化刷题本</h1>
-      </div>
-      <div class="header-actions">
-        <button type="button" class="icon-btn" id="btn-theme-toggle" aria-label="切换日间或夜间模式" title="${theme === 'dark' ? '切换浅色模式' : '切换夜间模式'}">
-          ${theme === 'dark' ? ICONS.sun : ICONS.moon}
-        </button>
-        <button type="button" class="icon-btn" id="btn-settings" aria-label="设置与数据备份" title="设置与备份">
-          ${ICONS.settings}
-        </button>
-      </div>
-    </header>
+    <div class="tab-page tab-page-home">
+      <header class="home-header">
+        <div class="home-title-group">
+          <div class="home-kicker">CHINESE CULTURE · STUDY DECK</div>
+          <h1 class="home-title">Z002 中华文化刷题本</h1>
+        </div>
+        <div class="header-actions mobile-only-actions">
+          <button type="button" class="icon-btn" id="btn-theme-toggle" aria-label="切换日间或夜间模式" title="${theme === 'dark' ? '切换浅色模式' : '切换夜间模式'}">
+            ${theme === 'dark' ? ICONS.sun : ICONS.moon}
+          </button>
+          <button type="button" class="icon-btn" id="btn-settings" aria-label="设置与数据备份" title="设置与备份">
+            ${ICONS.settings}
+          </button>
+        </div>
+      </header>
 
-    <section class="stats-grid" aria-label="学习数据概览">
-      <div class="stat-capsule">
-        <span class="stat-value is-primary">${stats.answeredCount}</span>
-        <span class="stat-label">已刷题数</span>
-      </div>
-      <div class="stat-capsule">
-        <span class="stat-value">${stats.accuracy === null ? '--' : stats.accuracy + '%'}</span>
-        <span class="stat-label">正确率</span>
-      </div>
-      <button type="button" class="stat-capsule is-clickable" id="capsule-wrong-jump" aria-label="查看错题本">
-        <span class="stat-value ${stats.wrongCount > 0 ? 'is-danger' : ''}">${stats.wrongCount}</span>
-        <span class="stat-label">错题数</span>
-      </button>
-    </section>
+      <section class="stats-grid" aria-label="学习数据概览">
+        <div class="stat-capsule">
+          <span class="stat-value is-primary">${stats.answeredCount}</span>
+          <span class="stat-label">已刷题数</span>
+        </div>
+        <div class="stat-capsule">
+          <span class="stat-value">${stats.accuracy === null ? '--' : stats.accuracy + '%'}</span>
+          <span class="stat-label">正确率</span>
+        </div>
+        <button type="button" class="stat-capsule is-clickable" id="capsule-wrong-jump" aria-label="查看错题本">
+          <span class="stat-value ${stats.wrongCount > 0 ? 'is-danger' : ''}">${stats.wrongCount}</span>
+          <span class="stat-label">错题数</span>
+        </button>
+      </section>
 
-    <div class="section-header">
-      <h2 class="section-title">五大知识模块</h2>
-      <span class="section-meta">题库共 ${totalBankCount} 题</span>
+      <section class="all-bank-section" aria-label="总题库综合刷题">
+        <button type="button" class="hero-bank-card" id="btn-open-all-bank" data-open-module="${ALL_MODULE_ID}">
+          <div class="hero-bank-top">
+            <div class="hero-bank-icon">${ICONS.layers}</div>
+            <div class="hero-bank-info">
+              <div class="hero-bank-badges">
+                <span class="hero-bank-pill">ALL · 综合演练</span>
+                <span class="hero-bank-total">全库共 ${totalBankCount} 题</span>
+              </div>
+              <h2 class="hero-bank-title">总题库 · 综合刷题</h2>
+              <p class="hero-bank-desc">自动汇总 5 大模块全部题目，支持随机抽题、无尽刷题与全库顺序刷题</p>
+            </div>
+            <span class="hero-bank-action" aria-hidden="true">
+              <span class="hero-bank-action-text">开始刷题</span>
+              ${ICONS.chevronRight}
+            </span>
+          </div>
+          <div class="hero-bank-progress">
+            <div class="hero-bank-progress-row">
+              <span>全库综合进度：已刷 ${totalPracticed} / ${totalBankCount} 题${allSeqHint}</span>
+              <span class="hero-bank-pct">${totalPct}%</span>
+            </div>
+            <div class="progress-track progress-track-hero">
+              <div class="progress-fill ${totalPct === 100 && totalBankCount > 0 ? 'is-complete' : ''}" style="width: ${totalPct}%"></div>
+            </div>
+          </div>
+        </button>
+      </section>
+
+      <div class="section-header">
+        <h2 class="section-title">五大知识模块</h2>
+        <span class="section-meta">题库共 ${totalBankCount} 题</span>
+      </div>
+
+      <section class="module-list" aria-label="学习模块列表">
+        ${moduleCardsHtml}
+      </section>
     </div>
-
-    <section class="module-list" aria-label="学习模块列表">
-      ${moduleCardsHtml}
-    </section>
   `;
 
-  document.getElementById('btn-theme-toggle').addEventListener('click', () => {
-    const next = setTheme(getTheme() === 'dark' ? 'light' : 'dark');
-    showToast(next === 'dark' ? '已切换至夜间模式' : '已切换至日间模式');
-    renderHomeView();
-  });
-
-  document.getElementById('btn-settings').addEventListener('click', openSettingsModal);
+  document.getElementById('btn-theme-toggle')?.addEventListener('click', toggleThemeWithToast);
+  document.getElementById('btn-settings')?.addEventListener('click', openSettingsModal);
 
   document.getElementById('capsule-wrong-jump').addEventListener('click', () => {
     switchTab('wrong');
@@ -363,11 +495,11 @@ function renderHomeView() {
 }
 
 // ============================================================================
-// MODAL: MODULE LEARNING MODE BOTTOM SHEET
+// MODAL: MODULE / TOTAL BANK LEARNING MODE SHEET
 // ============================================================================
 function openModuleModeSheet(moduleId) {
-  const mod = MODULE_MAP[moduleId];
-  const qs = getModuleQuestions(moduleId);
+  const scope = getScopeMeta(moduleId);
+  const qs = scope.questions;
   const total = qs.length;
   const state = getState();
   const savedIdx = state.seqProgress[moduleId] || 0;
@@ -378,21 +510,22 @@ function openModuleModeSheet(moduleId) {
 
   openModal(
     `
-    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="mode-sheet-title">
+    <div class="bottom-sheet mode-sheet" role="dialog" aria-modal="true" aria-labelledby="mode-sheet-title">
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-header">
-        <h2 class="sheet-title" id="mode-sheet-title">选择学习模式 · ${escapeHtml(mod.name)}</h2>
+        <h2 class="sheet-title" id="mode-sheet-title">选择学习模式 · ${escapeHtml(scope.name)}</h2>
         <button type="button" class="sheet-close-btn" data-modal-close="x" aria-label="关闭">${ICONS.close}</button>
       </div>
 
       <div class="mode-option-card">
-        <h3 class="mode-option-title">随机复习指定题数</h3>
-        <p class="mode-option-desc">当前模块共 <strong>${total}</strong> 题，打乱顺序随机抽题检验掌握度。</p>
+        <h3 class="mode-option-title">随机复习 / 无尽刷题</h3>
+        <p class="mode-option-desc">${scope.unitText}共 <strong>${total}</strong> 题，可指定题数随机抽题，或开启无尽模式持续连刷。</p>
 
-        <div class="qty-pills" role="group" aria-label="快捷题量选择">
+        <div class="qty-pills" role="group" aria-label="快捷题量与无尽模式选择">
           <button type="button" class="qty-pill ${defaultQty === 10 ? 'active' : ''}" data-qty="10">10 题</button>
           <button type="button" class="qty-pill ${defaultQty === 20 ? 'active' : ''}" data-qty="20">20 题</button>
           <button type="button" class="qty-pill ${defaultQty === 30 ? 'active' : ''}" data-qty="30">30 题</button>
+          <button type="button" class="qty-pill qty-pill-endless" data-qty="endless">${ICONS.infinity}<span>无尽刷题</span></button>
         </div>
 
         <div class="qty-input-row">
@@ -405,7 +538,7 @@ function openModuleModeSheet(moduleId) {
             class="qty-input"
             id="random-qty-input"
             aria-label="自定义随机复习题数"
-            placeholder="输入题数"
+            placeholder="自定义题数"
           />
           <button type="button" class="btn btn-primary" id="btn-start-random">开始随机复习</button>
         </div>
@@ -415,7 +548,7 @@ function openModuleModeSheet(moduleId) {
       <div class="mode-option-card">
         <h3 class="mode-option-title">顺序刷全部题目</h3>
         <p class="mode-option-desc">
-          按题库顺序逐题作答，自动记住上次刷到的题号，支持点开答题卡按题号快速跳转。
+          按题库顺序逐题作答，自动记住上次刷到的题号，支持答题卡按题号快速跳转。
           ${hasSeqProgress ? `<br/><strong>上次进度：第 ${Math.min(savedIdx + 1, total)} / ${total} 题（本轮已答 ${savedAnsweredCount} 题）</strong>` : ''}
         </p>
         <div class="${hasSeqProgress ? 'action-row-2' : ''}">
@@ -431,39 +564,76 @@ function openModuleModeSheet(moduleId) {
       onBind(root) {
         const input = root.querySelector('#random-qty-input');
         const hint = root.querySelector('#random-qty-hint');
+        const startBtn = root.querySelector('#btn-start-random');
         const pills = root.querySelectorAll('.qty-pill');
+        let isEndlessSelected = false;
 
         function syncQtyUi() {
+          if (isEndlessSelected) {
+            pills.forEach((p) => p.classList.toggle('active', p.dataset.qty === 'endless'));
+            input.classList.add('is-muted');
+            startBtn.innerHTML = `${ICONS.infinity} 开始无尽刷题`;
+            hint.textContent = '洗牌队列防短时间重复：刷完一轮自动重新洗牌无缝续刷，右上角可随时「结束本轮」查看战绩。';
+            return;
+          }
+
+          input.classList.remove('is-muted');
+          startBtn.textContent = '开始随机复习';
           const val = parseInt(input.value, 10);
-          pills.forEach((p) => p.classList.toggle('active', parseInt(p.dataset.qty, 10) === val));
+          pills.forEach((p) => p.classList.toggle('active', p.dataset.qty !== 'endless' && parseInt(p.dataset.qty, 10) === val));
           if (!Number.isFinite(val) || val < 1) {
-            hint.textContent = '请输入至少 1 道题目。';
+            hint.textContent = '请输入至少 1 道题目，或点击上方「无尽刷题」。';
           } else if (val > total) {
-            hint.textContent = `当前模块共 ${total} 题，将自动抽取本模块全部 ${total} 题进行随机复习。`;
+            hint.textContent = `${scope.unitText}共 ${total} 题，将自动抽取全部 ${total} 题进行随机复习。`;
           } else {
-            hint.textContent = `将从本模块随机抽取 ${val} 题。`;
+            hint.textContent = `将从${scope.unitText}随机抽取 ${val} 题。`;
           }
         }
 
         pills.forEach((pill) => {
           pill.addEventListener('click', () => {
-            input.value = pill.dataset.qty;
+            if (pill.dataset.qty === 'endless') {
+              isEndlessSelected = true;
+            } else {
+              isEndlessSelected = false;
+              input.value = pill.dataset.qty;
+            }
             syncQtyUi();
           });
         });
 
-        input.addEventListener('input', syncQtyUi);
+        input.addEventListener('focus', () => {
+          if (isEndlessSelected) {
+            isEndlessSelected = false;
+            syncQtyUi();
+          }
+        });
+
+        input.addEventListener('input', () => {
+          isEndlessSelected = false;
+          syncQtyUi();
+        });
+
         syncQtyUi();
 
-        root.querySelector('#btn-start-random').addEventListener('click', () => {
+        startBtn.addEventListener('click', () => {
+          closeModal();
+          if (isEndlessSelected) {
+            startEndlessSession({
+              moduleId,
+              title: `${scope.shortTitle} · 无尽刷题`,
+              pool: qs,
+              returnTab: 'home'
+            });
+            return;
+          }
           const requested = parseInt(input.value, 10);
           const count = Math.min(total, Math.max(1, Number.isFinite(requested) ? requested : defaultQty));
           const picked = shuffleArray(qs).slice(0, count);
-          closeModal();
           startQuizSession({
             mode: 'random',
             moduleId,
-            title: `${mod.name} · 随机复习`,
+            title: `${scope.shortTitle} · 随机复习`,
             questions: picked,
             returnTab: 'home'
           });
@@ -474,7 +644,7 @@ function openModuleModeSheet(moduleId) {
           startQuizSession({
             mode: 'sequential',
             moduleId,
-            title: `${mod.name} · 顺序刷题`,
+            title: `${scope.shortTitle} · 顺序刷题`,
             questions: qs.slice(),
             initialIndex: Math.min(savedIdx, Math.max(0, total - 1)),
             initialAnswers: { ...savedSeqAnswers },
@@ -490,7 +660,7 @@ function openModuleModeSheet(moduleId) {
             startQuizSession({
               mode: 'sequential',
               moduleId,
-              title: `${mod.name} · 顺序刷题`,
+              title: `${scope.shortTitle} · 顺序刷题`,
               questions: qs.slice(),
               initialIndex: 0,
               initialAnswers: {},
@@ -558,7 +728,7 @@ function openSettingsModal() {
       onBind(root) {
         root.querySelector('#setting-dark-mode').addEventListener('change', (e) => {
           setTheme(e.target.checked ? 'dark' : 'light');
-          renderHomeView();
+          syncThemeUi();
         });
 
         root.querySelector('#setting-auto-remove').addEventListener('change', (e) => {
@@ -639,8 +809,17 @@ function openSettingsModal() {
 }
 
 // ============================================================================
-// VIEW 2: PRACTICE / QUIZ ENGINE
+// VIEW 2: PRACTICE / QUIZ ENGINE (RANDOM / SEQUENTIAL / WRONG / ENDLESS)
 // ============================================================================
+function refillShuffleBag(pool, lastQuestionId = null) {
+  const bag = shuffleArray(pool);
+  if (bag.length > 1 && lastQuestionId && bag[bag.length - 1].id === lastQuestionId) {
+    const swapIdx = Math.floor(Math.random() * (bag.length - 1));
+    [bag[bag.length - 1], bag[swapIdx]] = [bag[swapIdx], bag[bag.length - 1]];
+  }
+  return bag;
+}
+
 function startQuizSession({
   mode,
   moduleId = null,
@@ -660,6 +839,7 @@ function startQuizSession({
   appState.quiz = {
     mode, // 'random' | 'sequential' | 'wrong'
     moduleId,
+    showModuleTag: moduleId === ALL_MODULE_ID || mode === 'wrong',
     title,
     questions,
     index: Math.max(0, Math.min(initialIndex, questions.length - 1)),
@@ -670,6 +850,293 @@ function startQuizSession({
   };
   window.scrollTo({ top: 0, behavior: 'instant' });
   render();
+}
+
+function startEndlessSession({ moduleId = null, title, pool, returnTab = 'home' }) {
+  if (!pool || pool.length === 0) {
+    showToast('当前没有可练习的题目');
+    return;
+  }
+  stopExamTimer();
+  const bag = refillShuffleBag(pool, null);
+  const firstQ = bag.pop();
+
+  appState.returnTab = returnTab;
+  appState.view = 'quiz';
+  appState.quiz = {
+    mode: 'endless',
+    moduleId,
+    showModuleTag: moduleId === ALL_MODULE_ID,
+    title,
+    pool: pool.slice(),
+    bag,
+    round: 1,
+    items: [
+      {
+        q: firstQ,
+        answer: null,
+        isCorrect: null,
+        autoRemoved: false,
+        manuallyRemoved: false
+      }
+    ],
+    index: 0,
+    answeredCount: 0,
+    correctCount: 0,
+    wrongCount: 0,
+    streak: 0,
+    maxStreak: 0,
+    newWrongIds: new Set(),
+    sessionWrongMap: new Map(),
+    completed: false
+  };
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  render();
+}
+
+function selectQuizOption(choice) {
+  const session = appState.quiz;
+  if (!session || session.completed || !OPTION_KEYS.includes(choice)) return;
+
+  if (session.mode === 'endless') {
+    const item = session.items[session.index];
+    if (!item || item.answer) return;
+    const q = item.q;
+    const right = choice === q.answer;
+    const wasInWrong = isInWrongBook(q.id);
+
+    item.answer = choice;
+    item.isCorrect = right;
+    session.answeredCount += 1;
+
+    if (right) {
+      session.correctCount += 1;
+      session.streak += 1;
+      if (session.streak > session.maxStreak) session.maxStreak = session.streak;
+    } else {
+      session.wrongCount += 1;
+      session.streak = 0;
+      if (!wasInWrong) {
+        session.newWrongIds.add(q.id);
+      }
+      session.sessionWrongMap.set(q.id, q);
+    }
+
+    recordAnswer(q.id, choice, right);
+
+    if (right && wasInWrong && getState().settings.autoRemoveWrongOnCorrect) {
+      removeWrong(q.id);
+      item.autoRemoved = true;
+      showToast('答对已自动移出错题本');
+    }
+
+    updateNavIconsAndBadge();
+    renderQuizView();
+    return;
+  }
+
+  const q = session.questions[session.index];
+  if (!q || session.answers[q.id]) return;
+
+  const right = choice === q.answer;
+  const wasInWrong = isInWrongBook(q.id);
+
+  session.answers[q.id] = choice;
+  recordAnswer(q.id, choice, right);
+
+  if (session.mode === 'sequential' && session.moduleId) {
+    saveSeqProgress(session.moduleId, session.index, q.id, choice);
+  }
+
+  if (right && wasInWrong && getState().settings.autoRemoveWrongOnCorrect) {
+    removeWrong(q.id);
+    session.autoRemovedIds.add(q.id);
+    session.removedIds.add(q.id);
+    showToast('答对已自动移出错题本');
+  }
+
+  updateNavIconsAndBadge();
+  renderQuizView();
+}
+
+function goQuizPrev() {
+  const session = appState.quiz;
+  if (!session || session.completed || session.index <= 0) return;
+
+  session.index -= 1;
+  if (session.mode === 'sequential' && session.moduleId) {
+    saveSeqProgress(session.moduleId, session.index);
+  }
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  renderQuizView();
+}
+
+function goQuizNext() {
+  const session = appState.quiz;
+  if (!session || session.completed) return;
+
+  if (session.mode === 'endless') {
+    if (session.index < session.items.length - 1) {
+      session.index += 1;
+    } else {
+      if (session.bag.length === 0) {
+        const lastQ = session.items[session.items.length - 1]?.q;
+        session.bag = refillShuffleBag(session.pool, lastQ?.id || null);
+        session.round += 1;
+        showToast(`已完成第 ${session.round - 1} 轮全部题池，已自动重新洗牌`);
+      }
+      const nextQ = session.bag.pop();
+      session.items.push({
+        q: nextQ,
+        answer: null,
+        isCorrect: null,
+        autoRemoved: false,
+        manuallyRemoved: false
+      });
+      session.index = session.items.length - 1;
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    renderQuizView();
+    return;
+  }
+
+  const total = session.questions.length;
+  if (session.index < total - 1) {
+    session.index += 1;
+    if (session.mode === 'sequential' && session.moduleId) {
+      saveSeqProgress(session.moduleId, session.index);
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    renderQuizView();
+  } else {
+    session.completed = true;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    renderQuizView();
+  }
+}
+
+function openEndlessSummaryModal(session, targetTab = 'home') {
+  const answered = session.answeredCount;
+  const accuracy = answered > 0 ? `${Math.round((session.correctCount / answered) * 100)}%` : '--';
+  const newWrongCount = session.newWrongIds.size;
+  const detailLine =
+    answered > 0
+      ? `答对 ${session.correctCount} 题 · 答错 ${session.wrongCount} 题 · 最高连对 ${session.maxStreak}${
+          session.wrongCount > newWrongCount ? `（含 ${session.wrongCount - newWrongCount} 题原有错题）` : ''
+        }`
+      : '本轮尚未作答，可随时返回重新开启挑战。';
+
+  openModal(
+    `
+    <div class="center-dialog endless-summary-dialog" role="dialog" aria-modal="true" aria-labelledby="endless-summary-title">
+      <div class="endless-summary-icon">${ICONS.check}</div>
+      <h3 class="dialog-title text-center" id="endless-summary-title">本轮无尽刷题小结</h3>
+      <p class="endless-summary-sub">${escapeHtml(session.title)} · 第 ${session.round} 轮</p>
+
+      <div class="endless-summary-stats">
+        <div class="endless-stat-box">
+          <span class="endless-stat-num text-primary">${answered}</span>
+          <span class="endless-stat-lbl">本轮刷题</span>
+        </div>
+        <div class="endless-stat-box">
+          <span class="endless-stat-num text-correct">${accuracy}</span>
+          <span class="endless-stat-lbl">正确率</span>
+        </div>
+        <div class="endless-stat-box">
+          <span class="endless-stat-num ${newWrongCount > 0 ? 'text-wrong' : ''}">${newWrongCount}</span>
+          <span class="endless-stat-lbl">新增错题</span>
+        </div>
+      </div>
+
+      <p class="endless-summary-detail">${escapeHtml(detailLine)}</p>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-modal-close="continue">继续刷题</button>
+        <button type="button" class="btn btn-primary" id="btn-endless-confirm-exit">返回主页</button>
+      </div>
+    </div>
+    `,
+    {
+      onBind(root) {
+        root.querySelector('#btn-endless-confirm-exit').addEventListener('click', () => {
+          closeModal();
+          appState.quiz = null;
+          switchTab(targetTab);
+        });
+      }
+    }
+  );
+}
+
+function renderAnswerSheetPanelHtml({ questions, currentIndex, answers, graded, showSubmit = false }) {
+  const cellsHtml = questions
+    .map((q, idx) => {
+      const userAns = answers[q.id];
+      let cls = '';
+      if (idx === currentIndex) cls += ' is-current';
+      if (userAns) {
+        if (graded) {
+          cls += userAns === q.answer ? ' is-correct' : ' is-wrong';
+        } else {
+          cls += ' is-answered';
+        }
+      }
+      return `<button type="button" class="answer-cell ${cls}" data-panel-jump-idx="${idx}">${idx + 1}</button>`;
+    })
+    .join('');
+
+  const legendHtml = graded
+    ? `
+      <span class="legend-item"><span class="legend-dot is-correct"></span>答对</span>
+      <span class="legend-item"><span class="legend-dot is-wrong"></span>答错</span>
+      <span class="legend-item"><span class="legend-dot"></span>未答</span>
+      <span class="legend-item"><span class="legend-dot is-current"></span>当前</span>
+    `
+    : `
+      <span class="legend-item"><span class="legend-dot is-answered"></span>已答</span>
+      <span class="legend-item"><span class="legend-dot"></span>未答</span>
+      <span class="legend-item"><span class="legend-dot is-current"></span>当前</span>
+    `;
+
+  const answeredCount = Object.keys(answers).length;
+
+  return `
+    <aside class="card answer-sheet-panel" aria-label="答题卡面板">
+      <div class="panel-sheet-header">
+        <span class="panel-sheet-title">答题卡</span>
+        <span class="panel-sheet-count">已答 ${answeredCount} / ${questions.length}</span>
+      </div>
+      <div class="sheet-legend">${legendHtml}</div>
+      <div class="answer-sheet-scroll">
+        <div class="answer-grid answer-grid-panel">${cellsHtml}</div>
+      </div>
+      ${showSubmit ? '<button type="button" class="btn btn-primary btn-block mt-12" id="panel-submit-exam-btn">交卷并查看成绩</button>' : ''}
+      <div class="kbd-hint-panel">
+        ${ICONS.keyboard}
+        <span>A-D / 1-4 选答 · ←/→ 切题 · Enter 下一题</span>
+      </div>
+    </aside>
+  `;
+}
+
+function scrollActiveCellInside(containerSelector) {
+  const container = document.querySelector(containerSelector);
+  if (!container) return;
+  const activeCell = container.querySelector('.answer-cell.is-current');
+  if (!activeCell) return;
+  const cTop = container.scrollTop;
+  const cBottom = cTop + container.clientHeight;
+  const elTop = activeCell.offsetTop;
+  const elBottom = elTop + activeCell.offsetHeight;
+  if (elTop < cTop + 8) {
+    container.scrollTop = Math.max(0, elTop - 12);
+  } else if (elBottom > cBottom - 8) {
+    container.scrollTop = elBottom - container.clientHeight + 12;
+  }
+}
+
+function scrollActivePanelCellIntoView() {
+  scrollActiveCellInside('.answer-sheet-scroll');
 }
 
 function renderQuizView() {
@@ -684,16 +1151,18 @@ function renderQuizView() {
     return;
   }
 
-  const total = session.questions.length;
+  const isEndless = session.mode === 'endless';
   const idx = session.index;
-  const q = session.questions[idx];
-  const selected = session.answers[q.id] || null;
+  const currentItem = isEndless ? session.items[idx] : null;
+  const q = isEndless ? currentItem.q : session.questions[idx];
+  const total = isEndless ? null : session.questions.length;
+  const selected = isEndless ? currentItem.answer : session.answers[q.id] || null;
   const isAnswered = Boolean(selected);
   const isCorrect = isAnswered && selected === q.answer;
   const fav = isFavorite(q.id);
   const inWrong = isInWrongBook(q.id);
   const wrongCnt = getWrongCount(q.id);
-  const progressPct = Math.round(((idx + 1) / total) * 100);
+  const progressPct = isEndless ? 0 : Math.round(((idx + 1) / total) * 100);
 
   const optionsHtml = OPTION_KEYS.map((key) => {
     let cls = '';
@@ -721,10 +1190,13 @@ function renderQuizView() {
   let feedbackHtml = '';
   if (isAnswered) {
     let wrongActionHtml = '';
+    const autoRemoved = isEndless ? currentItem.autoRemoved : session.autoRemovedIds.has(q.id);
+    const manuallyRemoved = isEndless ? currentItem.manuallyRemoved : session.removedIds.has(q.id);
+
     if (isCorrect) {
-      if (session.autoRemovedIds.has(q.id)) {
+      if (autoRemoved) {
         wrongActionHtml = '<span class="btn btn-success-soft btn-sm">✓ 已自动移出错题本</span>';
-      } else if (session.removedIds.has(q.id)) {
+      } else if (manuallyRemoved) {
         wrongActionHtml = '<span class="btn btn-success-soft btn-sm">✓ 已移出错题本</span>';
       } else if (inWrong) {
         wrongActionHtml = '<button type="button" class="btn btn-success-soft btn-sm" id="btn-remove-wrong-inline">移出错题本</button>';
@@ -755,62 +1227,141 @@ function renderQuizView() {
     `
     : '';
 
-  const isLast = idx === total - 1;
+  const isLast = !isEndless && idx === total - 1;
+  const endlessAccuracyText =
+    isEndless && session.answeredCount > 0
+      ? `${Math.round((session.correctCount / session.answeredCount) * 100)}%`
+      : '--';
 
-  els.main.innerHTML = `
-    <header class="quiz-topbar">
-      <div class="quiz-topbar-inner">
-        <div class="quiz-topbar-left">
-          <button type="button" class="icon-btn" id="btn-quiz-back" aria-label="返回">${ICONS.back}</button>
-          <div class="quiz-mode-meta">
-            <div class="quiz-mode-title">${escapeHtml(session.title)}</div>
-            <div class="quiz-progress-text">第 ${idx + 1} / ${total} 题</div>
+  const topbarHtml = isEndless
+    ? `
+      <header class="quiz-topbar is-endless">
+        <div class="quiz-topbar-inner">
+          <div class="quiz-topbar-left">
+            <button type="button" class="icon-btn" id="btn-quiz-back" aria-label="返回">${ICONS.back}</button>
+            <div class="quiz-mode-meta">
+              <div class="quiz-mode-title">${escapeHtml(session.title)}</div>
+              <div class="quiz-progress-text">洗牌防重队列 · 第 ${session.round} 轮</div>
+            </div>
+          </div>
+          <div class="quiz-topbar-right">
+            <button type="button" class="icon-btn ${fav ? 'is-active' : ''}" id="btn-quiz-fav" aria-label="${fav ? '取消收藏' : '收藏本题'}" title="${fav ? '取消收藏' : '收藏'}">
+              ${fav ? ICONS.starFilled : ICONS.star}
+            </button>
+            <button type="button" class="btn btn-danger-soft btn-sm" id="btn-endless-finish">结束本轮</button>
           </div>
         </div>
-        <div class="quiz-topbar-right">
-          <button type="button" class="icon-btn" id="btn-quiz-sheet" aria-label="打开答题卡" title="答题卡">${ICONS.grid}</button>
-          <button type="button" class="icon-btn ${fav ? 'is-active' : ''}" id="btn-quiz-fav" aria-label="${fav ? '取消收藏' : '收藏本题'}" title="${fav ? '取消收藏' : '收藏'}">
-            ${fav ? ICONS.starFilled : ICONS.star}
-          </button>
+        <div class="endless-subbar" aria-live="polite">
+          <div class="endless-stats-line">
+            <span class="endless-mode-pill">${ICONS.infinity}<span>无尽模式</span></span>
+            <span class="endless-sep">·</span>
+            <span>本轮已刷 <strong>${session.answeredCount}</strong> 题</span>
+            <span class="endless-sep">·</span>
+            <span>正确率 <strong>${endlessAccuracyText}</strong></span>
+          </div>
+          <span class="endless-streak-pill ${session.streak >= 2 ? 'is-hot' : ''}">
+            ${ICONS.flame}
+            <span>连对 ${session.streak}</span>
+          </span>
         </div>
+      </header>
+    `
+    : `
+      <header class="quiz-topbar has-desktop-sheet-panel">
+        <div class="quiz-topbar-inner">
+          <div class="quiz-topbar-left">
+            <button type="button" class="icon-btn" id="btn-quiz-back" aria-label="返回">${ICONS.back}</button>
+            <div class="quiz-mode-meta">
+              <div class="quiz-mode-title">${escapeHtml(session.title)}</div>
+              <div class="quiz-progress-text">第 ${idx + 1} / ${total} 题</div>
+            </div>
+          </div>
+          <div class="quiz-topbar-right">
+            <button type="button" class="icon-btn btn-sheet-trigger" id="btn-quiz-sheet" aria-label="打开答题卡" title="答题卡">${ICONS.grid}</button>
+            <button type="button" class="icon-btn ${fav ? 'is-active' : ''}" id="btn-quiz-fav" aria-label="${fav ? '取消收藏' : '收藏本题'}" title="${fav ? '取消收藏' : '收藏'}">
+              ${fav ? ICONS.starFilled : ICONS.star}
+            </button>
+          </div>
+        </div>
+        <div class="quiz-progress-bar">
+          <div class="quiz-progress-bar-fill" style="width: ${progressPct}%"></div>
+        </div>
+      </header>
+    `;
+
+  const sidePanelHtml = isEndless
+    ? ''
+    : renderAnswerSheetPanelHtml({
+        questions: session.questions,
+        currentIndex: session.index,
+        answers: session.answers,
+        graded: true,
+        showSubmit: false
+      });
+
+  const endlessKbdBarHtml = isEndless
+    ? `
+      <div class="kbd-hint-bar">
+        ${ICONS.keyboard}
+        <span>快捷键：按 A / B / C / D（或 1-4）选择选项 · ← 上一题 · → / Enter 下一题</span>
       </div>
-      <div class="quiz-progress-bar">
-        <div class="quiz-progress-bar-fill" style="width: ${progressPct}%"></div>
+    `
+    : '';
+
+  els.main.innerHTML = `
+    ${topbarHtml}
+
+    <div class="quiz-workspace">
+      <div class="quiz-layout ${isEndless ? '' : 'has-aside'}">
+        <div class="quiz-body quiz-main-col">
+          <article class="card question-card">
+            <div class="question-meta-row">
+              ${session.showModuleTag ? renderModuleOriginTag(q) : ''}
+              <span class="qid-tag">${escapeHtml(q.id)}</span>
+              <span class="subtopic-tag">${escapeHtml(q.subtopic)}</span>
+              ${q.examTag ? `<span class="exam-badge">${escapeHtml(q.examTag)}</span>` : ''}
+              ${wrongCnt > 0 ? `<span class="wrong-count-badge">错 ${wrongCnt} 次</span>` : ''}
+            </div>
+
+            <h2 class="question-stem">${escapeHtml(q.question)}</h2>
+
+            <div class="options-list" role="group" aria-label="题目选项">
+              ${optionsHtml}
+            </div>
+
+            ${feedbackHtml}
+          </article>
+
+          ${explanationHtml}
+          ${endlessKbdBarHtml}
+        </div>
+
+        ${sidePanelHtml}
       </div>
-    </header>
-
-    <div class="quiz-body">
-      <article class="card question-card">
-        <div class="question-meta-row">
-          <span class="qid-tag">${escapeHtml(q.id)}</span>
-          <span class="subtopic-tag">${escapeHtml(q.subtopic)}</span>
-          ${q.examTag ? `<span class="exam-badge">${escapeHtml(q.examTag)}</span>` : ''}
-          ${wrongCnt > 0 ? `<span class="wrong-count-badge">错 ${wrongCnt} 次</span>` : ''}
-        </div>
-
-        <h2 class="question-stem">${escapeHtml(q.question)}</h2>
-
-        <div class="options-list" role="group" aria-label="题目选项">
-          ${optionsHtml}
-        </div>
-
-        ${feedbackHtml}
-      </article>
-
-      ${explanationHtml}
     </div>
 
     <div class="quiz-bottom-bar">
-      <button type="button" class="btn btn-secondary" id="btn-quiz-prev" ${idx === 0 ? 'disabled' : ''}>上一题</button>
-      <button type="button" class="btn btn-primary" id="btn-quiz-next">${isLast ? '完成本次练习' : '下一题'}</button>
+      <div class="quiz-bottom-bar-inner">
+        <button type="button" class="btn btn-secondary" id="btn-quiz-prev" ${idx === 0 ? 'disabled' : ''}>上一题</button>
+        <button type="button" class="btn btn-primary" id="btn-quiz-next">${isLast ? '完成本次练习' : '下一题'}</button>
+      </div>
     </div>
   `;
 
   document.getElementById('btn-quiz-back').addEventListener('click', () => {
-    switchTab(appState.returnTab);
+    if (isEndless && session.answeredCount > 0) {
+      openEndlessSummaryModal(session, appState.returnTab);
+    } else {
+      appState.quiz = null;
+      switchTab(appState.returnTab);
+    }
   });
 
-  document.getElementById('btn-quiz-sheet').addEventListener('click', () => {
+  document.getElementById('btn-endless-finish')?.addEventListener('click', () => {
+    openEndlessSummaryModal(session, 'home');
+  });
+
+  document.getElementById('btn-quiz-sheet')?.addEventListener('click', () => {
     openAnswerSheetModal({
       questions: session.questions,
       currentIndex: session.index,
@@ -827,6 +1378,18 @@ function renderQuizView() {
     });
   });
 
+  els.main.querySelectorAll('[data-panel-jump-idx]').forEach((cell) => {
+    cell.addEventListener('click', () => {
+      const targetIdx = parseInt(cell.dataset.panelJumpIdx, 10);
+      session.index = targetIdx;
+      if (session.mode === 'sequential' && session.moduleId) {
+        saveSeqProgress(session.moduleId, targetIdx);
+      }
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      renderQuizView();
+    });
+  });
+
   document.getElementById('btn-quiz-fav').addEventListener('click', () => {
     const added = toggleFavorite(q.id);
     showToast(added ? '已收藏本题' : '已取消收藏');
@@ -835,26 +1398,7 @@ function renderQuizView() {
 
   els.main.querySelectorAll('.option-btn:not(:disabled)').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const choice = btn.dataset.option;
-      const right = choice === q.answer;
-      const wasInWrong = isInWrongBook(q.id);
-
-      session.answers[q.id] = choice;
-      recordAnswer(q.id, choice, right);
-
-      if (session.mode === 'sequential' && session.moduleId) {
-        saveSeqProgress(session.moduleId, session.index, q.id, choice);
-      }
-
-      if (right && wasInWrong && getState().settings.autoRemoveWrongOnCorrect) {
-        removeWrong(q.id);
-        session.autoRemovedIds.add(q.id);
-        session.removedIds.add(q.id);
-        showToast('答对已自动移出错题本');
-      }
-
-      updateNavIconsAndBadge();
-      renderQuizView();
+      selectQuizOption(btn.dataset.option);
     });
   });
 
@@ -862,38 +1406,23 @@ function renderQuizView() {
   if (removeWrongBtn) {
     removeWrongBtn.addEventListener('click', () => {
       removeWrong(q.id);
-      session.removedIds.add(q.id);
+      if (isEndless) {
+        currentItem.manuallyRemoved = true;
+      } else {
+        session.removedIds.add(q.id);
+      }
       updateNavIconsAndBadge();
       showToast('已移出错题本');
       renderQuizView();
     });
   }
 
-  document.getElementById('btn-quiz-prev').addEventListener('click', () => {
-    if (session.index > 0) {
-      session.index -= 1;
-      if (session.mode === 'sequential' && session.moduleId) {
-        saveSeqProgress(session.moduleId, session.index);
-      }
-      window.scrollTo({ top: 0, behavior: 'instant' });
-      renderQuizView();
-    }
-  });
+  document.getElementById('btn-quiz-prev').addEventListener('click', goQuizPrev);
+  document.getElementById('btn-quiz-next').addEventListener('click', goQuizNext);
 
-  document.getElementById('btn-quiz-next').addEventListener('click', () => {
-    if (session.index < total - 1) {
-      session.index += 1;
-      if (session.mode === 'sequential' && session.moduleId) {
-        saveSeqProgress(session.moduleId, session.index);
-      }
-      window.scrollTo({ top: 0, behavior: 'instant' });
-      renderQuizView();
-    } else {
-      session.completed = true;
-      window.scrollTo({ top: 0, behavior: 'instant' });
-      renderQuizView();
-    }
-  });
+  if (!isEndless) {
+    scrollActivePanelCellIntoView();
+  }
 }
 
 function renderQuizSummaryView(session) {
@@ -925,32 +1454,36 @@ function renderQuizSummaryView(session) {
       </div>
     </header>
 
-    <div class="quiz-body">
-      <section class="card session-summary-card">
-        <div class="summary-ring">${ICONS.check}</div>
-        <h2 style="margin:0 0 4px;font-size:20px;">本次练习已完成</h2>
-        <p class="page-subtitle">共 ${total} 题，已作答 ${answered} 题，错题已自动同步至错题本</p>
+    <div class="quiz-workspace">
+      <div class="quiz-layout">
+        <div class="quiz-body quiz-main-col">
+          <section class="card session-summary-card">
+            <div class="summary-ring">${ICONS.check}</div>
+            <h2 style="margin:0 0 4px;font-size:20px;">本次练习已完成</h2>
+            <p class="page-subtitle">共 ${total} 题，已作答 ${answered} 题，错题已自动同步至错题本</p>
 
-        <div class="result-stats-row">
-          <div class="result-stat-item">
-            <span class="result-stat-num text-correct">${correct}</span>
-            <span class="result-stat-lbl">答对题数</span>
-          </div>
-          <div class="result-stat-item">
-            <span class="result-stat-num text-wrong">${wrongList.length}</span>
-            <span class="result-stat-lbl">答错题数</span>
-          </div>
-          <div class="result-stat-item">
-            <span class="result-stat-num">${accuracy}%</span>
-            <span class="result-stat-lbl">本次正确率</span>
-          </div>
-        </div>
+            <div class="result-stats-row">
+              <div class="result-stat-item">
+                <span class="result-stat-num text-correct">${correct}</span>
+                <span class="result-stat-lbl">答对题数</span>
+              </div>
+              <div class="result-stat-item">
+                <span class="result-stat-num text-wrong">${wrongList.length}</span>
+                <span class="result-stat-lbl">答错题数</span>
+              </div>
+              <div class="result-stat-item">
+                <span class="result-stat-num">${accuracy}%</span>
+                <span class="result-stat-lbl">本次正确率</span>
+              </div>
+            </div>
 
-        <div class="mt-16" style="display:flex;flex-direction:column;gap:10px;">
-          ${wrongList.length > 0 ? '<button type="button" class="btn btn-primary btn-block" id="btn-retry-session-wrong">立即重刷本次错题</button>' : ''}
-          <button type="button" class="btn btn-secondary btn-block" id="btn-summary-return">返回${appState.returnTab === 'wrong' ? '错题本' : '主页'}</button>
+            <div class="mt-16" style="display:flex;flex-direction:column;gap:10px;">
+              ${wrongList.length > 0 ? '<button type="button" class="btn btn-primary btn-block" id="btn-retry-session-wrong">立即重刷本次错题</button>' : ''}
+              <button type="button" class="btn btn-secondary btn-block" id="btn-summary-return">返回${appState.returnTab === 'wrong' ? '错题本' : '主页'}</button>
+            </div>
+          </section>
         </div>
-      </section>
+      </div>
     </div>
   `;
 
@@ -1013,12 +1546,15 @@ function openAnswerSheetModal({ questions, currentIndex, answers, graded, showSu
         <button type="button" class="sheet-close-btn" data-modal-close="x" aria-label="关闭">${ICONS.close}</button>
       </div>
       <div class="sheet-legend">${legendHtml}</div>
-      <div class="answer-grid">${cellsHtml}</div>
-      ${showSubmit ? '<button type="button" class="btn btn-primary btn-block" id="sheet-submit-exam-btn">交卷并查看成绩</button>' : ''}
+      <div class="answer-sheet-modal-scroll">
+        <div class="answer-grid">${cellsHtml}</div>
+      </div>
+      ${showSubmit ? '<button type="button" class="btn btn-primary btn-block mt-12" id="sheet-submit-exam-btn">交卷并查看成绩</button>' : ''}
     </div>
     `,
     {
       onBind(root) {
+        scrollActiveCellInside('.answer-sheet-modal-scroll');
         root.querySelectorAll('[data-jump-idx]').forEach((cell) => {
           cell.addEventListener('click', () => {
             const targetIdx = parseInt(cell.dataset.jumpIdx, 10);
@@ -1079,16 +1615,18 @@ function renderMockListView() {
     .join('');
 
   els.main.innerHTML = `
-    <header class="page-header">
-      <div>
-        <h1 class="page-title">模拟试卷</h1>
-        <p class="page-subtitle">每套固定 20 题 · 满分 40 分（每题 2 分），交卷自动算分并同步错题</p>
-      </div>
-    </header>
+    <div class="tab-page tab-page-mock">
+      <header class="page-header">
+        <div>
+          <h1 class="page-title">模拟试卷</h1>
+          <p class="page-subtitle">每套固定 20 题 · 满分 40 分（每题 2 分），交卷自动算分并同步错题</p>
+        </div>
+      </header>
 
-    <section class="exam-list" aria-label="模拟试卷列表">
-      ${cardsHtml || '<div class="empty-state"><p class="empty-title">暂无模拟试卷</p></div>'}
-    </section>
+      <section class="exam-list" aria-label="模拟试卷列表">
+        ${cardsHtml || '<div class="empty-state"><p class="empty-title">暂无模拟试卷</p></div>'}
+      </section>
+    </div>
   `;
 
   els.main.querySelectorAll('[data-start-exam]').forEach((btn) => {
@@ -1127,6 +1665,40 @@ function startMockExam(examId) {
 
   window.scrollTo({ top: 0, behavior: 'instant' });
   render();
+}
+
+function selectExamOption(choice) {
+  const session = appState.exam;
+  if (!session || !OPTION_KEYS.includes(choice)) return;
+  const q = session.exam.questions[session.index];
+  if (!q || session.lockedInstant.has(q.id)) return;
+
+  session.answers[q.id] = choice;
+  if (session.instantFeedback) {
+    session.lockedInstant.add(q.id);
+  }
+  renderExamView();
+}
+
+function goExamPrev() {
+  const session = appState.exam;
+  if (!session || session.index <= 0) return;
+  session.index -= 1;
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  renderExamView();
+}
+
+function goExamNext() {
+  const session = appState.exam;
+  if (!session) return;
+  const total = session.exam.questions.length;
+  if (session.index < total - 1) {
+    session.index += 1;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    renderExamView();
+  } else {
+    requestSubmitMockExam();
+  }
 }
 
 function renderExamView() {
@@ -1193,8 +1765,16 @@ function renderExamView() {
     `
     : '';
 
+  const sidePanelHtml = renderAnswerSheetPanelHtml({
+    questions: exam.questions,
+    currentIndex: session.index,
+    answers: session.answers,
+    graded: session.instantFeedback,
+    showSubmit: true
+  });
+
   els.main.innerHTML = `
-    <header class="quiz-topbar">
+    <header class="quiz-topbar has-desktop-sheet-panel">
       <div class="quiz-topbar-inner">
         <div class="quiz-topbar-left">
           <button type="button" class="icon-btn" id="btn-exam-exit" aria-label="退出模拟考试">${ICONS.back}</button>
@@ -1204,7 +1784,7 @@ function renderExamView() {
           </div>
         </div>
         <div class="quiz-topbar-right">
-          <button type="button" class="icon-btn" id="btn-exam-sheet" aria-label="答题卡" title="答题卡">${ICONS.grid}</button>
+          <button type="button" class="icon-btn btn-sheet-trigger" id="btn-exam-sheet" aria-label="答题卡" title="答题卡">${ICONS.grid}</button>
           <button type="button" class="icon-btn ${fav ? 'is-active' : ''}" id="btn-exam-fav" aria-label="${fav ? '取消收藏' : '收藏本题'}">
             ${fav ? ICONS.starFilled : ICONS.star}
           </button>
@@ -1225,26 +1805,35 @@ function renderExamView() {
       </div>
     </header>
 
-    <div class="quiz-body">
-      <article class="card question-card">
-        <div class="question-meta-row">
-          <span class="qid-tag">${escapeHtml(q.id)}</span>
-          <span class="subtopic-tag">${escapeHtml(q.subtopic)}</span>
-          ${q.examTag ? `<span class="exam-badge">${escapeHtml(q.examTag)}</span>` : ''}
-        </div>
-        <h2 class="question-stem">${escapeHtml(q.question)}</h2>
-        <div class="options-list" role="group" aria-label="考试选项">
-          ${optionsHtml}
-        </div>
-        ${instantFeedbackBlock}
-      </article>
+    <div class="quiz-workspace is-exam-workspace">
+      <div class="quiz-layout has-aside">
+        <div class="quiz-body quiz-main-col">
+          <article class="card question-card">
+            <div class="question-meta-row">
+              ${renderModuleOriginTag(q)}
+              <span class="qid-tag">${escapeHtml(q.id)}</span>
+              <span class="subtopic-tag">${escapeHtml(q.subtopic)}</span>
+              ${q.examTag ? `<span class="exam-badge">${escapeHtml(q.examTag)}</span>` : ''}
+            </div>
+            <h2 class="question-stem">${escapeHtml(q.question)}</h2>
+            <div class="options-list" role="group" aria-label="考试选项">
+              ${optionsHtml}
+            </div>
+            ${instantFeedbackBlock}
+          </article>
 
-      ${instantExplanationCard}
+          ${instantExplanationCard}
+        </div>
+
+        ${sidePanelHtml}
+      </div>
     </div>
 
     <div class="quiz-bottom-bar">
-      <button type="button" class="btn btn-secondary" id="btn-exam-prev" ${index === 0 ? 'disabled' : ''}>上一题</button>
-      <button type="button" class="btn btn-primary" id="btn-exam-next">${isLast ? '交卷查看成绩' : '下一题'}</button>
+      <div class="quiz-bottom-bar-inner">
+        <button type="button" class="btn btn-secondary" id="btn-exam-prev" ${index === 0 ? 'disabled' : ''}>上一题</button>
+        <button type="button" class="btn btn-primary" id="btn-exam-next">${isLast ? '交卷查看成绩' : '下一题'}</button>
+      </div>
     </div>
   `;
 
@@ -1262,7 +1851,7 @@ function renderExamView() {
     });
   });
 
-  document.getElementById('btn-exam-sheet').addEventListener('click', () => {
+  document.getElementById('btn-exam-sheet')?.addEventListener('click', () => {
     openAnswerSheetModal({
       questions: exam.questions,
       currentIndex: session.index,
@@ -1277,6 +1866,16 @@ function renderExamView() {
       onSubmit: requestSubmitMockExam
     });
   });
+
+  els.main.querySelectorAll('[data-panel-jump-idx]').forEach((cell) => {
+    cell.addEventListener('click', () => {
+      session.index = parseInt(cell.dataset.panelJumpIdx, 10);
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      renderExamView();
+    });
+  });
+
+  document.getElementById('panel-submit-exam-btn')?.addEventListener('click', requestSubmitMockExam);
 
   document.getElementById('btn-exam-fav').addEventListener('click', () => {
     const added = toggleFavorite(q.id);
@@ -1298,32 +1897,13 @@ function renderExamView() {
 
   els.main.querySelectorAll('[data-exam-option]:not(:disabled)').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const choice = btn.dataset.examOption;
-      session.answers[q.id] = choice;
-      if (session.instantFeedback) {
-        session.lockedInstant.add(q.id);
-      }
-      renderExamView();
+      selectExamOption(btn.dataset.examOption);
     });
   });
 
-  document.getElementById('btn-exam-prev').addEventListener('click', () => {
-    if (session.index > 0) {
-      session.index -= 1;
-      window.scrollTo({ top: 0, behavior: 'instant' });
-      renderExamView();
-    }
-  });
-
-  document.getElementById('btn-exam-next').addEventListener('click', () => {
-    if (session.index < total - 1) {
-      session.index += 1;
-      window.scrollTo({ top: 0, behavior: 'instant' });
-      renderExamView();
-    } else {
-      requestSubmitMockExam();
-    }
-  });
+  document.getElementById('btn-exam-prev').addEventListener('click', goExamPrev);
+  document.getElementById('btn-exam-next').addEventListener('click', goExamNext);
+  scrollActivePanelCellIntoView();
 }
 
 function requestSubmitMockExam() {
@@ -1489,55 +2069,61 @@ function renderExamResultView() {
       </div>
     </header>
 
-    <div class="quiz-body">
-      <section class="card result-hero">
-        <div class="result-score-big">${res.score} <span class="result-score-max">/ ${res.maxScore} 分</span></div>
-        <div class="result-badge-row">
-          ${res.isNewBest ? '<span class="score-pill is-done">新纪录</span>' : ''}
-          <span class="qid-tag">总正确率 ${res.accuracy}%</span>
-          ${res.syncedWrongCount > 0 ? `<span class="wrong-count-badge">${res.syncedWrongCount} 道错题已自动入错题本</span>` : '<span class="score-pill is-done">无答错题</span>'}
-        </div>
-        <div class="result-stats-row">
-          <div class="result-stat-item">
-            <span class="result-stat-num text-correct">${res.correctCount}</span>
-            <span class="result-stat-lbl">答对</span>
-          </div>
-          <div class="result-stat-item">
-            <span class="result-stat-num text-wrong">${res.wrongCount}</span>
-            <span class="result-stat-lbl">答错</span>
-          </div>
-          <div class="result-stat-item">
-            <span class="result-stat-num text-muted">${res.unansweredCount}</span>
-            <span class="result-stat-lbl">未答</span>
-          </div>
-        </div>
-      </section>
+    <div class="quiz-workspace">
+      <div class="quiz-layout">
+        <div class="quiz-body quiz-main-col">
+          <section class="card result-hero">
+            <div class="result-score-big">${res.score} <span class="result-score-max">/ ${res.maxScore} 分</span></div>
+            <div class="result-badge-row">
+              ${res.isNewBest ? '<span class="score-pill is-done">新纪录</span>' : ''}
+              <span class="qid-tag">总正确率 ${res.accuracy}%</span>
+              ${res.syncedWrongCount > 0 ? `<span class="wrong-count-badge">${res.syncedWrongCount} 道错题已自动入错题本</span>` : '<span class="score-pill is-done">无答错题</span>'}
+            </div>
+            <div class="result-stats-row">
+              <div class="result-stat-item">
+                <span class="result-stat-num text-correct">${res.correctCount}</span>
+                <span class="result-stat-lbl">答对</span>
+              </div>
+              <div class="result-stat-item">
+                <span class="result-stat-num text-wrong">${res.wrongCount}</span>
+                <span class="result-stat-lbl">答错</span>
+              </div>
+              <div class="result-stat-item">
+                <span class="result-stat-num text-muted">${res.unansweredCount}</span>
+                <span class="result-stat-lbl">未答</span>
+              </div>
+            </div>
+          </section>
 
-      <section class="card module-breakdown-card">
-        <h2 class="section-title">各模块正确率</h2>
-        <div class="breakdown-list">${breakdownHtml}</div>
-      </section>
+          <section class="card module-breakdown-card">
+            <h2 class="section-title">各模块正确率</h2>
+            <div class="breakdown-list">${breakdownHtml}</div>
+          </section>
 
-      <div class="toolbar-row">
-        <h2 class="section-title">错题回顾与逐项解析</h2>
-        <div style="display:flex;gap:6px;">
-          <button type="button" class="filter-chip ${appState.examResultFilter === 'wrong' ? 'active' : ''}" data-result-filter="wrong">
-            仅看错题/未答 (${res.wrongCount + res.unansweredCount})
-          </button>
-          <button type="button" class="filter-chip ${appState.examResultFilter === 'all' ? 'active' : ''}" data-result-filter="all">
-            全部 (${res.exam.questions.length})
-          </button>
+          <div class="toolbar-row">
+            <h2 class="section-title">错题回顾与逐项解析</h2>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="filter-chip ${appState.examResultFilter === 'wrong' ? 'active' : ''}" data-result-filter="wrong">
+                仅看错题/未答 (${res.wrongCount + res.unansweredCount})
+              </button>
+              <button type="button" class="filter-chip ${appState.examResultFilter === 'all' ? 'active' : ''}" data-result-filter="all">
+                全部 (${res.exam.questions.length})
+              </button>
+            </div>
+          </div>
+
+          <section class="qlist">
+            ${reviewCardsHtml || '<div class="card empty-state"><div class="empty-icon">' + ICONS.check + '</div><p class="empty-title">本卷全部答对，太棒了！</p></div>'}
+          </section>
         </div>
       </div>
-
-      <section class="qlist">
-        ${reviewCardsHtml || '<div class="card empty-state"><div class="empty-icon">' + ICONS.check + '</div><p class="empty-title">本卷全部答对，太棒了！</p></div>'}
-      </section>
     </div>
 
     <div class="quiz-bottom-bar">
-      <button type="button" class="btn btn-secondary" id="btn-result-to-wrong">查看错题本</button>
-      <button type="button" class="btn btn-primary" id="btn-result-done">返回试卷列表</button>
+      <div class="quiz-bottom-bar-inner">
+        <button type="button" class="btn btn-secondary" id="btn-result-to-wrong">查看错题本</button>
+        <button type="button" class="btn btn-primary" id="btn-result-done">返回试卷列表</button>
+      </div>
     </div>
   `;
 
@@ -1630,46 +2216,48 @@ function renderWrongBookView() {
     .join('');
 
   els.main.innerHTML = `
-    <header class="page-header">
-      <div>
-        <h1 class="page-title">错题本</h1>
-        <p class="page-subtitle">当前共收录 ${wrongEntries.length} 道错题，答错自动归集</p>
-      </div>
-    </header>
-
-    <div class="card toolbar-card">
-      <div class="toolbar-row">
-        <label class="switch-label">
-          <input type="checkbox" class="switch-input" id="wrong-auto-remove-switch" ${state.settings.autoRemoveWrongOnCorrect ? 'checked' : ''} />
-          <span>重刷答对自动移出错题本</span>
-        </label>
-      </div>
-      <div class="action-row-2">
-        <button type="button" class="btn btn-primary btn-sm" id="btn-retry-all-wrong" ${allWrongQuestions.length === 0 ? 'disabled' : ''}>
-          重刷全部错题 (${allWrongQuestions.length})
-        </button>
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-retry-filtered-wrong" ${filteredQuestions.length === 0 ? 'disabled' : ''}>
-          重刷当前筛选 (${filteredQuestions.length})
-        </button>
-      </div>
-    </div>
-
-    <div class="filter-scroll" role="tablist" aria-label="按模块筛选错题">
-      ${filterChipsHtml}
-    </div>
-
-    <section class="qlist" aria-label="错题列表">
-      ${
-        listHtml ||
-        `
-        <div class="card empty-state">
-          <div class="empty-icon">${ICONS.check}</div>
-          <p class="empty-title">${wrongEntries.length === 0 ? '错题本空空如也' : '该模块暂无错题'}</p>
-          <p class="empty-desc">${wrongEntries.length === 0 ? '刷题或模拟考试中答错的题目会自动收录到这里，方便考前集中攻克。' : '切换到其他模块或“全部”查看错题。'}</p>
+    <div class="tab-page tab-page-wrong">
+      <header class="page-header">
+        <div>
+          <h1 class="page-title">错题本</h1>
+          <p class="page-subtitle">当前共收录 ${wrongEntries.length} 道错题，答错自动归集</p>
         </div>
-        `
-      }
-    </section>
+      </header>
+
+      <div class="card toolbar-card">
+        <div class="toolbar-row">
+          <label class="switch-label">
+            <input type="checkbox" class="switch-input" id="wrong-auto-remove-switch" ${state.settings.autoRemoveWrongOnCorrect ? 'checked' : ''} />
+            <span>重刷答对自动移出错题本</span>
+          </label>
+        </div>
+        <div class="action-row-2">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-retry-all-wrong" ${allWrongQuestions.length === 0 ? 'disabled' : ''}>
+            重刷全部错题 (${allWrongQuestions.length})
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-retry-filtered-wrong" ${filteredQuestions.length === 0 ? 'disabled' : ''}>
+            重刷当前筛选 (${filteredQuestions.length})
+          </button>
+        </div>
+      </div>
+
+      <div class="filter-scroll" role="tablist" aria-label="按模块筛选错题">
+        ${filterChipsHtml}
+      </div>
+
+      <section class="qlist" aria-label="错题列表">
+        ${
+          listHtml ||
+          `
+          <div class="card empty-state">
+            <div class="empty-icon">${ICONS.check}</div>
+            <p class="empty-title">${wrongEntries.length === 0 ? '错题本空空如也' : '该模块暂无错题'}</p>
+            <p class="empty-desc">${wrongEntries.length === 0 ? '刷题或模拟考试中答错的题目会自动收录到这里，方便考前集中攻克。' : '切换到其他模块或“全部”查看错题。'}</p>
+          </div>
+          `
+        }
+      </section>
+    </div>
   `;
 
   document.getElementById('wrong-auto-remove-switch').addEventListener('change', (e) => {
@@ -1788,53 +2376,55 @@ function renderBankView() {
   ].join('');
 
   els.main.innerHTML = `
-    <header class="page-header">
-      <div>
-        <h1 class="page-title">题库检索 · 背题模式</h1>
-        <p class="page-subtitle">支持关键词速查、近三年高频考点筛选与一键展开逐项解析</p>
-      </div>
-    </header>
+    <div class="tab-page tab-page-bank">
+      <header class="page-header">
+        <div>
+          <h1 class="page-title">题库检索 · 背题模式</h1>
+          <p class="page-subtitle">支持关键词速查、近三年高频考点筛选与一键展开逐项解析</p>
+        </div>
+      </header>
 
-    <div class="card toolbar-card">
-      <div class="search-box">
-        <span class="search-icon">${ICONS.search}</span>
-        <input
-          type="search"
-          class="search-input"
-          id="bank-search-input"
-          placeholder="搜索题干、选项、知识点、考点标签或原文…"
-          value="${escapeHtml(appState.bankSearch)}"
-          autocomplete="off"
-        />
-        <button type="button" class="search-clear-btn ${appState.bankSearch ? '' : 'hidden'}" id="bank-search-clear" aria-label="清空搜索">
-          ${ICONS.close}
+      <div class="card toolbar-card">
+        <div class="search-box">
+          <span class="search-icon">${ICONS.search}</span>
+          <input
+            type="search"
+            class="search-input"
+            id="bank-search-input"
+            placeholder="搜索题干、选项、知识点、考点标签或原文…"
+            value="${escapeHtml(appState.bankSearch)}"
+            autocomplete="off"
+          />
+          <button type="button" class="search-clear-btn ${appState.bankSearch ? '' : 'hidden'}" id="bank-search-clear" aria-label="清空搜索">
+            ${ICONS.close}
+          </button>
+        </div>
+
+        <div class="toolbar-row">
+          <label class="switch-label">
+            <input type="checkbox" class="switch-input" id="bank-recent-switch" ${appState.bankOnlyRecentExam ? 'checked' : ''} />
+            <span>仅看近三年考点</span>
+          </label>
+          <label class="switch-label">
+            <input type="checkbox" class="switch-input" id="bank-fav-switch" ${appState.bankOnlyFav ? 'checked' : ''} />
+            <span>仅看收藏</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="filter-scroll" id="bank-mod-chips" role="tablist" aria-label="按模块筛选题库">
+        ${filterChipsHtml}
+      </div>
+
+      <div class="toolbar-row mb-12">
+        <span class="section-meta" id="bank-result-count"></span>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-bank-expand-all">
+          ${appState.bankExpandAll ? '全部收起解析' : '全部展开解析'}
         </button>
       </div>
 
-      <div class="toolbar-row">
-        <label class="switch-label">
-          <input type="checkbox" class="switch-input" id="bank-recent-switch" ${appState.bankOnlyRecentExam ? 'checked' : ''} />
-          <span>仅看近三年考点</span>
-        </label>
-        <label class="switch-label">
-          <input type="checkbox" class="switch-input" id="bank-fav-switch" ${appState.bankOnlyFav ? 'checked' : ''} />
-          <span>仅看收藏</span>
-        </label>
-      </div>
+      <section class="qlist" id="bank-results-list" aria-label="题库搜索结果"></section>
     </div>
-
-    <div class="filter-scroll" id="bank-mod-chips" role="tablist" aria-label="按模块筛选题库">
-      ${filterChipsHtml}
-    </div>
-
-    <div class="toolbar-row mb-12">
-      <span class="section-meta" id="bank-result-count"></span>
-      <button type="button" class="btn btn-outline btn-sm" id="btn-bank-expand-all">
-        ${appState.bankExpandAll ? '全部收起解析' : '全部展开解析'}
-      </button>
-    </div>
-
-    <section class="qlist" id="bank-results-list" aria-label="题库搜索结果"></section>
   `;
 
   const searchInput = document.getElementById('bank-search-input');
@@ -1975,12 +2565,84 @@ function renderBankResultsList() {
 // ============================================================================
 function bindGlobalEvents() {
   els.bottomNav.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    btn.addEventListener('click', () => requestSwitchTab(btn.dataset.tab));
   });
+
+  els.sideNav?.querySelectorAll('.side-nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => requestSwitchTab(btn.dataset.tab));
+  });
+
+  els.sideThemeToggle?.addEventListener('click', toggleThemeWithToast);
+  els.sideSettingsBtn?.addEventListener('click', openSettingsModal);
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && els.modalRoot.classList.contains('is-open')) {
       closeModal();
+      return;
+    }
+
+    if (els.modalRoot.classList.contains('is-open')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    const activeEl = document.activeElement;
+    const tag = activeEl?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || activeEl?.isContentEditable) {
+      return;
+    }
+
+    const inQuiz = appState.view === 'quiz' && appState.quiz && !appState.quiz.completed;
+    const inExam = appState.view === 'exam' && appState.exam;
+    if (!inQuiz && !inExam) return;
+
+    const optionMap = {
+      a: 'A',
+      A: 'A',
+      1: 'A',
+      b: 'B',
+      B: 'B',
+      2: 'B',
+      c: 'C',
+      C: 'C',
+      3: 'C',
+      d: 'D',
+      D: 'D',
+      4: 'D'
+    };
+
+    if (optionMap[e.key]) {
+      e.preventDefault();
+      if (inQuiz) selectQuizOption(optionMap[e.key]);
+      else if (inExam) selectExamOption(optionMap[e.key]);
+      return;
+    }
+
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (inQuiz) goQuizPrev();
+      else if (inExam) goExamPrev();
+      return;
+    }
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (inQuiz) goQuizNext();
+      else if (inExam) goExamNext();
+      return;
+    }
+
+    if (e.key === 'Enter') {
+      if (
+        activeEl &&
+        activeEl.tagName === 'BUTTON' &&
+        !activeEl.classList.contains('option-btn') &&
+        activeEl.id !== 'btn-quiz-next' &&
+        activeEl.id !== 'btn-exam-next'
+      ) {
+        return;
+      }
+      e.preventDefault();
+      if (inQuiz) goQuizNext();
+      else if (inExam) goExamNext();
     }
   });
 }

@@ -24,6 +24,47 @@
 </head>
 <body>
   <div class="app-shell" id="app-shell">
+    <aside class="side-nav" id="side-nav" aria-label="主导航">
+      <div class="side-brand">
+        <div class="side-brand-logo" aria-hidden="true">文</div>
+        <div class="side-brand-text">
+          <div class="side-brand-title">Z002 中华文化</div>
+          <div class="side-brand-sub">刷题本 · Study Deck</div>
+        </div>
+      </div>
+
+      <nav class="side-nav-list" aria-label="主要页面">
+        <button type="button" class="side-nav-item active" data-tab="home" aria-label="主页">
+          <span class="side-nav-icon" data-nav-icon="home"></span>
+          <span class="side-nav-label">主页</span>
+        </button>
+        <button type="button" class="side-nav-item" data-tab="mock" aria-label="模拟">
+          <span class="side-nav-icon" data-nav-icon="mock"></span>
+          <span class="side-nav-label">模拟</span>
+        </button>
+        <button type="button" class="side-nav-item" data-tab="wrong" aria-label="错题">
+          <span class="side-nav-icon" data-nav-icon="wrong"></span>
+          <span class="side-nav-label">错题</span>
+          <span class="side-nav-badge hidden" id="side-wrong-badge">0</span>
+        </button>
+        <button type="button" class="side-nav-item" data-tab="bank" aria-label="题库">
+          <span class="side-nav-icon" data-nav-icon="bank"></span>
+          <span class="side-nav-label">题库</span>
+        </button>
+      </nav>
+
+      <div class="side-nav-footer">
+        <button type="button" class="side-utility-btn" id="side-theme-toggle" aria-label="切换日间或夜间模式">
+          <span class="side-nav-icon" id="side-theme-icon"></span>
+          <span class="side-nav-label" id="side-theme-label">夜间模式</span>
+        </button>
+        <button type="button" class="side-utility-btn" id="side-settings-btn" aria-label="设置与数据备份">
+          <span class="side-nav-icon" data-nav-icon="settings"></span>
+          <span class="side-nav-label">设置与备份</span>
+        </button>
+      </div>
+    </aside>
+
     <main class="main-content" id="main-content" aria-live="polite">
       <div class="loading-screen">
         <div class="loading-spinner" aria-hidden="true"></div>
