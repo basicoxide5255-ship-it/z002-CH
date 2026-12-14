@@ -1,8 +1,10 @@
 # Raw PDF, OCR outputs, working scripts, and temporary renders
+*.pdf
 raw/
 docs/
 scripts/
 temp/
+temp_wb/
 
 # Python / OS / Editor artifacts
 __pycache__/

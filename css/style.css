@@ -44,6 +44,14 @@
   --exam-red-soft: #FEF2F2;
   --exam-red-border: rgba(220, 38, 38, 0.22);
 
+  --real-exam-gradient: linear-gradient(135deg, #D97706 0%, #EA580C 100%);
+  --real-exam-hero-bg: linear-gradient(135deg, #FFFFFF 0%, #FFFBEB 55%, #FFF7ED 100%);
+  --real-exam-accent: #C2410C;
+  --real-exam-soft: rgba(245, 158, 11, 0.14);
+  --real-exam-border: rgba(217, 119, 6, 0.34);
+  --real-exam-border-hover: #D97706;
+  --real-exam-shadow: 0 2px 8px rgba(217, 119, 6, 0.28);
+
   --correct: #059669;
   --correct-strong: #047857;
   --correct-soft: #ECFDF5;
@@ -110,6 +118,14 @@
   --exam-red: #EF4444;
   --exam-red-soft: rgba(220, 38, 38, 0.2);
   --exam-red-border: rgba(248, 113, 113, 0.35);
+
+  --real-exam-gradient: linear-gradient(135deg, #D97706 0%, #EA580C 100%);
+  --real-exam-hero-bg: linear-gradient(135deg, #1E293B 0%, #2C2117 65%, #331F16 100%);
+  --real-exam-accent: #FBBF24;
+  --real-exam-soft: rgba(245, 158, 11, 0.18);
+  --real-exam-border: rgba(251, 191, 36, 0.36);
+  --real-exam-border-hover: #F59E0B;
+  --real-exam-shadow: 0 2px 10px rgba(245, 158, 11, 0.3);
 
   --correct: #34D399;
   --correct-strong: #6EE7B7;
@@ -542,9 +558,15 @@ textarea:focus-visible {
   color: var(--text-muted);
 }
 
-/* Total Bank Featured Hero Card */
+/* Total Bank & Real Exam Featured Hero Cards */
 .all-bank-section {
   margin-bottom: 18px;
+}
+
+.hero-cards-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
 }
 
 .hero-bank-card {
@@ -557,6 +579,7 @@ textarea:focus-visible {
   padding: 16px;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 14px;
   transition: transform 0.14s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
@@ -685,6 +708,39 @@ textarea:focus-visible {
 
 .progress-track-hero {
   height: 6px;
+}
+
+/* Real Exam Featured Hero Card (Amber-Gold / Warm Orange Accent) */
+.hero-real-exam-card {
+  background: var(--real-exam-hero-bg);
+  border-color: var(--real-exam-border);
+}
+
+.hero-real-exam-card:hover {
+  border-color: var(--real-exam-border-hover);
+}
+
+.hero-real-exam-card .hero-bank-icon {
+  background: var(--real-exam-gradient);
+  box-shadow: 0 6px 16px rgba(217, 119, 6, 0.28);
+}
+
+.hero-real-exam-card .hero-bank-pill {
+  color: var(--real-exam-accent);
+  background: var(--real-exam-soft);
+  border-color: var(--real-exam-border);
+}
+
+.hero-real-exam-card .hero-bank-action {
+  color: var(--real-exam-accent);
+}
+
+.hero-real-exam-card .hero-bank-pct {
+  color: var(--real-exam-accent);
+}
+
+.hero-real-exam-card .progress-fill:not(.is-complete) {
+  background: var(--real-exam-gradient);
 }
 
 /* Module Cards */
@@ -1159,6 +1215,31 @@ textarea:focus-visible {
   padding: 2px 8px;
   border-radius: 6px;
   letter-spacing: 0.01em;
+}
+
+.exam-badge.is-real-exam {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--real-exam-gradient);
+  color: #FFFFFF;
+  padding: 2px 9px 2px 7px;
+  border-radius: 6px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: var(--real-exam-shadow);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+[data-theme="dark"] .exam-badge.is-real-exam {
+  border-color: rgba(251, 191, 36, 0.52);
+}
+
+.exam-badge.is-real-exam svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  stroke-width: 2.1;
 }
 
 .wrong-count-badge {
@@ -1749,6 +1830,18 @@ textarea:focus-visible {
   font-weight: 600;
 }
 
+.filter-chip-real-exam {
+  border-color: var(--real-exam-border);
+  color: var(--real-exam-accent);
+  background: var(--real-exam-soft);
+}
+
+.filter-chip-real-exam.active {
+  background: var(--real-exam-gradient);
+  color: #FFFFFF;
+  border-color: transparent;
+}
+
 .filter-chip-count {
   font-size: 11px;
   opacity: 0.85;
@@ -1888,6 +1981,10 @@ textarea:focus-visible {
 
 .switch-input:checked {
   background: var(--primary);
+}
+
+.switch-input.switch-input-real-exam:checked {
+  background: #D97706;
 }
 
 .switch-input:checked::after {
@@ -2803,6 +2900,12 @@ textarea:focus-visible {
     box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22);
   }
 
+  .hero-real-exam-card .hero-bank-action {
+    background: var(--real-exam-gradient);
+    color: #FFFFFF;
+    box-shadow: 0 4px 12px rgba(217, 119, 6, 0.28);
+  }
+
   .hero-bank-action-text {
     display: inline;
   }
@@ -2989,12 +3092,26 @@ textarea:focus-visible {
     font-size: 28px;
   }
 
+  .hero-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+  }
+
   .hero-bank-card {
-    padding: 22px 26px 20px;
+    padding: 20px 22px 18px;
   }
 
   .hero-bank-title {
-    font-size: 20px;
+    font-size: 18px;
+  }
+
+  .hero-cards-grid .hero-bank-action {
+    padding: 8px;
+  }
+
+  .hero-cards-grid .hero-bank-action-text {
+    display: none;
   }
 
   .module-card {
@@ -3165,6 +3282,18 @@ textarea:focus-visible {
 }
 
 @media (min-width: 1200px) {
+  .hero-cards-grid .hero-bank-action {
+    padding: 8px 14px;
+  }
+
+  .hero-cards-grid .hero-bank-action-text {
+    display: inline;
+  }
+
+  .hero-bank-title {
+    font-size: 19px;
+  }
+
   .module-list {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;

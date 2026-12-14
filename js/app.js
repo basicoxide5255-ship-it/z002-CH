@@ -1,12 +1,15 @@
 import { ICONS } from './icons.js';
 import {
   ALL_MODULE_ID,
+  REAL_EXAM_MODULE_ID,
   MODULES,
   MODULE_MAP,
   loadAllData,
   getDataStore,
   getModuleQuestions,
+  getRealExamQuestions,
   getQuestionById,
+  isRealExamQuestion,
   isRecentThreeYearsExamTag,
   shuffleArray
 } from './data.js';
@@ -60,6 +63,7 @@ const appState = {
   // Question Bank UI State
   bankSearch: '',
   bankModule: 'all',
+  bankOnlyRealExam: false,
   bankOnlyRecentExam: false,
   bankOnlyFav: false,
   bankExpandAll: false,
@@ -186,6 +190,17 @@ function renderModuleOriginTag(q) {
   return `<span class="module-origin-tag" data-mod="${mod.id}">${ICONS[mod.id] || ''}<span>${escapeHtml(mod.tagName || mod.shortName)}</span></span>`;
 }
 
+function renderExamBadge(q) {
+  if (isRealExamQuestion(q)) {
+    const label = q.examTag || q.source || '历年真题';
+    return `<span class="exam-badge is-real-exam">${ICONS.award}<span>${escapeHtml(label)}</span></span>`;
+  }
+  if (q.examTag) {
+    return `<span class="exam-badge">${escapeHtml(q.examTag)}</span>`;
+  }
+  return '';
+}
+
 function getScopeMeta(scopeId) {
   if (scopeId === ALL_MODULE_ID) {
     return {
@@ -194,7 +209,19 @@ function getScopeMeta(scopeId) {
       shortTitle: '总题库',
       unitText: '全库',
       isAll: true,
+      isRealExam: false,
       questions: getModuleQuestions(ALL_MODULE_ID)
+    };
+  }
+  if (scopeId === REAL_EXAM_MODULE_ID) {
+    return {
+      id: REAL_EXAM_MODULE_ID,
+      name: '历年真题专项（仅刷真题）',
+      shortTitle: '历年真题',
+      unitText: '历年真题',
+      isAll: false,
+      isRealExam: true,
+      questions: getRealExamQuestions()
     };
   }
   const mod = MODULE_MAP[scopeId];
@@ -204,6 +231,7 @@ function getScopeMeta(scopeId) {
     shortTitle: mod.name,
     unitText: '当前模块',
     isAll: false,
+    isRealExam: false,
     questions: getModuleQuestions(scopeId)
   };
 }
@@ -228,6 +256,12 @@ function renderThreeTierExplanation(q, userAnswer = null) {
     `;
   }).join('');
 
+  const sourceLabel = isRealExamQuestion(q)
+    ? '真题出处与依据'
+    : q.source === '习题册'
+    ? '习题出处与依据'
+    : '讲义原文依据';
+
   return `
     <div class="exp-section">
       <div class="exp-tier-label"><span class="exp-tier-dot"></span>核心结论</div>
@@ -240,7 +274,7 @@ function renderThreeTierExplanation(q, userAnswer = null) {
     </div>
 
     <div class="exp-section">
-      <div class="exp-tier-label"><span class="exp-tier-dot"></span>讲义原文依据</div>
+      <div class="exp-tier-label"><span class="exp-tier-dot"></span>${sourceLabel}</div>
       <div class="exp-source-box">${escapeHtml(q.sourceQuote || '暂无讲义原文摘录')}</div>
     </div>
   `;
@@ -383,6 +417,16 @@ function renderHomeView() {
       ? ` · 顺序至第 ${allSeqIdx + 1} 题`
       : '';
 
+  const realExamQuestions = getRealExamQuestions();
+  const realExamTotal = realExamQuestions.length;
+  const realExamPracticed = realExamQuestions.filter((q) => Boolean(state.history[q.id])).length;
+  const realExamPct = realExamTotal > 0 ? Math.round((realExamPracticed / realExamTotal) * 100) : 0;
+  const realExamSeqIdx = state.seqProgress[REAL_EXAM_MODULE_ID];
+  const realExamSeqHint =
+    typeof realExamSeqIdx === 'number' && realExamSeqIdx > 0 && realExamSeqIdx < realExamTotal
+      ? ` · 顺序至第 ${realExamSeqIdx + 1} 题`
+      : '';
+
   const moduleCardsHtml = MODULES.map((mod) => {
     const qs = getModuleQuestions(mod.id);
     const total = qs.length;
@@ -445,7 +489,7 @@ function renderHomeView() {
         </button>
       </section>
 
-      <section class="all-bank-section" aria-label="总题库综合刷题">
+      <section class="all-bank-section hero-cards-grid" aria-label="综合与历年真题专项刷题">
         <button type="button" class="hero-bank-card" id="btn-open-all-bank" data-open-module="${ALL_MODULE_ID}">
           <div class="hero-bank-top">
             <div class="hero-bank-icon">${ICONS.layers}</div>
@@ -469,6 +513,33 @@ function renderHomeView() {
             </div>
             <div class="progress-track progress-track-hero">
               <div class="progress-fill ${totalPct === 100 && totalBankCount > 0 ? 'is-complete' : ''}" style="width: ${totalPct}%"></div>
+            </div>
+          </div>
+        </button>
+
+        <button type="button" class="hero-bank-card hero-real-exam-card" id="btn-open-real-exam" data-open-module="${REAL_EXAM_MODULE_ID}">
+          <div class="hero-bank-top">
+            <div class="hero-bank-icon">${ICONS.award}</div>
+            <div class="hero-bank-info">
+              <div class="hero-bank-badges">
+                <span class="hero-bank-pill">2024–2026 真题</span>
+                <span class="hero-bank-total">真题共 ${realExamTotal} 题</span>
+              </div>
+              <h2 class="hero-bank-title">历年真题专项（仅刷真题）</h2>
+              <p class="hero-bank-desc">专攻 2024–2026 三年《中华文化》单选真题，支持顺序、随机与无尽刷题</p>
+            </div>
+            <span class="hero-bank-action" aria-hidden="true">
+              <span class="hero-bank-action-text">刷真题</span>
+              ${ICONS.chevronRight}
+            </span>
+          </div>
+          <div class="hero-bank-progress">
+            <div class="hero-bank-progress-row">
+              <span>真题专项进度：已刷 ${realExamPracticed} / ${realExamTotal} 题${realExamSeqHint}</span>
+              <span class="hero-bank-pct">${realExamPct}%</span>
+            </div>
+            <div class="progress-track progress-track-hero">
+              <div class="progress-fill ${realExamPct === 100 && realExamTotal > 0 ? 'is-complete' : ''}" style="width: ${realExamPct}%"></div>
             </div>
           </div>
         </button>
@@ -553,7 +624,7 @@ function openModuleModeSheet(moduleId) {
       <div class="mode-option-card">
         <h3 class="mode-option-title">顺序刷全部题目</h3>
         <p class="mode-option-desc">
-          按题库顺序逐题作答，自动记住上次刷到的题号，支持答题卡按题号快速跳转。
+          ${scope.isRealExam ? '按 2026→2025→2024 年份与原卷题号顺序逐题作答，自动记住上次刷到的题号，支持答题卡快速跳转。' : '按题库顺序逐题作答，自动记住上次刷到的题号，支持答题卡按题号快速跳转。'}
           ${hasSeqProgress ? `<br/><strong>上次进度：第 ${Math.min(savedIdx + 1, total)} / ${total} 题（本轮已答 ${savedAnsweredCount} 题）</strong>` : ''}
         </p>
         <div class="${hasSeqProgress ? 'action-row-2' : ''}">
@@ -845,7 +916,7 @@ function startQuizSession({
   appState.quiz = {
     mode, // 'random' | 'sequential' | 'wrong'
     moduleId,
-    showModuleTag: moduleId === ALL_MODULE_ID || mode === 'wrong',
+    showModuleTag: moduleId === ALL_MODULE_ID || moduleId === REAL_EXAM_MODULE_ID || mode === 'wrong',
     title,
     questions,
     index: Math.max(0, Math.min(initialIndex, questions.length - 1)),
@@ -873,7 +944,7 @@ function startEndlessSession({ moduleId = null, title, pool, returnTab = 'home' 
   appState.quiz = {
     mode: 'endless',
     moduleId,
-    showModuleTag: moduleId === ALL_MODULE_ID,
+    showModuleTag: moduleId === ALL_MODULE_ID || moduleId === REAL_EXAM_MODULE_ID,
     title,
     pool: pool.slice(),
     bag,
@@ -1336,7 +1407,7 @@ function renderQuizView() {
               ${session.showModuleTag ? renderModuleOriginTag(q) : ''}
               <span class="qid-tag">${escapeHtml(q.id)}</span>
               <span class="subtopic-tag">${escapeHtml(q.subtopic)}</span>
-              ${q.examTag ? `<span class="exam-badge">${escapeHtml(q.examTag)}</span>` : ''}
+              ${renderExamBadge(q)}
               ${wrongCnt > 0 ? `<span class="wrong-count-badge">错 ${wrongCnt} 次</span>` : ''}
             </div>
 
@@ -1841,7 +1912,7 @@ function renderExamView() {
               ${renderModuleOriginTag(q)}
               <span class="qid-tag">${escapeHtml(q.id)}</span>
               <span class="subtopic-tag">${escapeHtml(q.subtopic)}</span>
-              ${q.examTag ? `<span class="exam-badge">${escapeHtml(q.examTag)}</span>` : ''}
+              ${renderExamBadge(q)}
             </div>
             <h2 class="question-stem">${escapeHtml(q.question)}</h2>
             <div class="options-list" role="group" aria-label="考试选项">
@@ -2074,7 +2145,7 @@ function renderExamResultView() {
             <div class="qlist-tags">
               <span class="qid-tag">第 ${idx + 1} 题 · ${escapeHtml(q.id)}</span>
               <span class="subtopic-tag">${escapeHtml(q.subtopic)}</span>
-              ${q.examTag ? `<span class="exam-badge">${escapeHtml(q.examTag)}</span>` : ''}
+              ${renderExamBadge(q)}
             </div>
             ${statusBadge}
           </div>
@@ -2197,9 +2268,12 @@ function renderWrongBookView() {
     .sort((a, b) => (b.info.lastWrongAt || 0) - (a.info.lastWrongAt || 0));
 
   const allWrongQuestions = wrongEntries.map((e) => e.q);
+  const wrongRealExamCount = wrongEntries.filter((e) => isRealExamQuestion(e.q)).length;
   const filteredEntries =
     appState.wrongFilter === 'all'
       ? wrongEntries
+      : appState.wrongFilter === REAL_EXAM_MODULE_ID
+      ? wrongEntries.filter((e) => isRealExamQuestion(e.q))
       : wrongEntries.filter((e) => e.q.module === appState.wrongFilter);
   const filteredQuestions = filteredEntries.map((e) => e.q);
 
@@ -2210,6 +2284,7 @@ function renderWrongBookView() {
 
   const filterChipsHtml = [
     `<button type="button" class="filter-chip ${appState.wrongFilter === 'all' ? 'active' : ''}" data-wrong-filter="all">全部 <span class="filter-chip-count">${wrongEntries.length}</span></button>`,
+    `<button type="button" class="filter-chip filter-chip-real-exam ${appState.wrongFilter === REAL_EXAM_MODULE_ID ? 'active' : ''}" data-wrong-filter="${REAL_EXAM_MODULE_ID}">历年真题 <span class="filter-chip-count">${wrongRealExamCount}</span></button>`,
     ...MODULES.map(
       (mod) => `
         <button type="button" class="filter-chip ${appState.wrongFilter === mod.id ? 'active' : ''}" data-wrong-filter="${mod.id}">
@@ -2229,7 +2304,7 @@ function renderWrongBookView() {
             <div class="qlist-tags">
               <span class="qid-tag">${escapeHtml(q.id)}</span>
               <span class="subtopic-tag">${mod ? `${mod.code} ${mod.shortName}` : ''} · ${escapeHtml(q.subtopic)}</span>
-              ${q.examTag ? `<span class="exam-badge">${escapeHtml(q.examTag)}</span>` : ''}
+              ${renderExamBadge(q)}
             </div>
             <span class="wrong-count-badge">错 ${info.wrongCount} 次</span>
           </div>
@@ -2312,7 +2387,12 @@ function renderWrongBookView() {
   });
 
   document.getElementById('btn-retry-filtered-wrong').addEventListener('click', () => {
-    const label = appState.wrongFilter === 'all' ? '全部错题' : MODULE_MAP[appState.wrongFilter]?.name || '筛选错题';
+    const label =
+      appState.wrongFilter === 'all'
+        ? '全部错题'
+        : appState.wrongFilter === REAL_EXAM_MODULE_ID
+        ? '历年真题错题'
+        : MODULE_MAP[appState.wrongFilter]?.name || '筛选错题';
     startQuizSession({
       mode: 'wrong',
       title: `错题重刷 · ${label}`,
@@ -2372,6 +2452,7 @@ function getFilteredBankQuestions() {
 
   return all.filter((q) => {
     if (appState.bankModule !== 'all' && q.module !== appState.bankModule) return false;
+    if (appState.bankOnlyRealExam && !isRealExamQuestion(q)) return false;
     if (appState.bankOnlyRecentExam && !isRecentThreeYearsExamTag(q.examTag)) return false;
     if (appState.bankOnlyFav && !isFavorite(q.id)) return false;
 
@@ -2380,6 +2461,7 @@ function getFilteredBankQuestions() {
         q.id,
         q.subtopic,
         q.examTag,
+        q.source,
         q.question,
         q.options.A,
         q.options.B,
@@ -2417,7 +2499,7 @@ function renderBankView() {
       <header class="page-header">
         <div>
           <h1 class="page-title">题库检索 · 背题模式</h1>
-          <p class="page-subtitle">支持关键词速查、近三年高频考点筛选与一键展开逐项解析</p>
+          <p class="page-subtitle">支持关键词速查、历年真题与高频考点筛选及一键展开逐项解析</p>
         </div>
       </header>
 
@@ -2428,7 +2510,7 @@ function renderBankView() {
             type="search"
             class="search-input"
             id="bank-search-input"
-            placeholder="搜索题干、选项、知识点、考点标签或原文…"
+            placeholder="搜索题干、选项、知识点、真题标签或出处…"
             value="${escapeHtml(appState.bankSearch)}"
             autocomplete="off"
           />
@@ -2438,6 +2520,10 @@ function renderBankView() {
         </div>
 
         <div class="toolbar-row">
+          <label class="switch-label">
+            <input type="checkbox" class="switch-input switch-input-real-exam" id="bank-real-exam-switch" ${appState.bankOnlyRealExam ? 'checked' : ''} />
+            <span>仅看历年真题</span>
+          </label>
           <label class="switch-label">
             <input type="checkbox" class="switch-input" id="bank-recent-switch" ${appState.bankOnlyRecentExam ? 'checked' : ''} />
             <span>仅看近三年考点</span>
@@ -2479,6 +2565,11 @@ function renderBankView() {
     clearBtn.classList.add('hidden');
     renderBankResultsList();
     searchInput.focus();
+  });
+
+  document.getElementById('bank-real-exam-switch').addEventListener('change', (e) => {
+    appState.bankOnlyRealExam = e.target.checked;
+    renderBankResultsList();
   });
 
   document.getElementById('bank-recent-switch').addEventListener('change', (e) => {
@@ -2555,7 +2646,7 @@ function renderBankResultsList() {
             <div class="qlist-tags">
               <span class="qid-tag">${escapeHtml(q.id)}</span>
               <span class="subtopic-tag">${mod ? `${mod.code} ${mod.shortName}` : ''} · ${escapeHtml(q.subtopic)}</span>
-              ${q.examTag ? `<span class="exam-badge">${escapeHtml(q.examTag)}</span>` : ''}
+              ${renderExamBadge(q)}
             </div>
             <button type="button" class="icon-btn ${fav ? 'is-active' : ''}" data-bank-fav="${q.id}" aria-label="${fav ? '取消收藏' : '收藏本题'}" style="width:34px;height:34px;">
               ${fav ? ICONS.starFilled : ICONS.star}

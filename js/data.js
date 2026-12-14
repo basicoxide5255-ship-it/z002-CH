@@ -1,6 +1,7 @@
 // Static JSON question bank & mock exam loader (strictly relative paths)
 
 export const ALL_MODULE_ID = 'all';
+export const REAL_EXAM_MODULE_ID = 'real_exam';
 
 export const MODULES = [
   { id: 'm1', code: '01', name: '中国哲学常识', shortName: '哲学', tagName: '中国哲学', file: './data/m1.json' },
@@ -15,10 +16,23 @@ export const MODULE_MAP = Object.fromEntries(MODULES.map((m) => [m.id, m]));
 const dataStore = {
   loaded: false,
   allQuestions: [],
+  realExamQuestions: [],
   questionMap: new Map(),
   moduleQuestions: new Map(),
   exams: []
 };
+
+export function isRealExamQuestion(q) {
+  return Boolean(q && (q.isRealExam === true || (typeof q.examTag === 'string' && q.examTag.includes('真题'))));
+}
+
+function parseRealExamOrder(q) {
+  const yearMatch = String(q.examTag || q.source || q.sourceQuote || '').match(/(20\d{2})/);
+  const year = yearMatch ? parseInt(yearMatch[1], 10) : 0;
+  const numMatch = String(q.sourceQuote || '').match(/第\s*(\d+)\s*题/);
+  const num = numMatch ? parseInt(numMatch[1], 10) : 999;
+  return { year, num };
+}
 
 async function fetchJson(relativeUrl) {
   const res = await fetch(relativeUrl, { cache: 'no-cache' });
@@ -43,6 +57,7 @@ export async function loadAllData() {
   ]);
 
   dataStore.allQuestions = [];
+  dataStore.realExamQuestions = [];
   dataStore.questionMap.clear();
   dataStore.moduleQuestions.clear();
 
@@ -63,6 +78,16 @@ export async function loadAllData() {
       dataStore.questionMap.set(q.id, q);
     }
   }
+
+  dataStore.realExamQuestions = dataStore.allQuestions
+    .filter(isRealExamQuestion)
+    .sort((a, b) => {
+      const oa = parseRealExamOrder(a);
+      const ob = parseRealExamOrder(b);
+      if (ob.year !== oa.year) return ob.year - oa.year;
+      if (oa.num !== ob.num) return oa.num - ob.num;
+      return String(a.id).localeCompare(String(b.id));
+    });
 
   const examArray = Array.isArray(rawExams) ? rawExams : Array.isArray(rawExams?.exams) ? rawExams.exams : [];
   dataStore.exams = examArray.map((exam) => {
@@ -93,7 +118,12 @@ export function getDataStore() {
 
 export function getModuleQuestions(moduleId) {
   if (moduleId === ALL_MODULE_ID) return dataStore.allQuestions;
+  if (moduleId === REAL_EXAM_MODULE_ID) return dataStore.realExamQuestions;
   return dataStore.moduleQuestions.get(moduleId) || [];
+}
+
+export function getRealExamQuestions() {
+  return dataStore.realExamQuestions;
 }
 
 export function getQuestionById(qid) {
@@ -107,7 +137,7 @@ export function isRecentThreeYearsExamTag(tag) {
   if (!tag || typeof tag !== 'string') return false;
   const trimmed = tag.trim();
   if (!trimmed) return false;
-  const match = trimmed.match(/(?:20)?(\d{2})年/);
+  const match = trimmed.match(/(?:20)?(\d{2})(?:年|真题)/);
   if (match) {
     const yy = parseInt(match[1], 10);
     return yy >= 24 && yy <= 27;
